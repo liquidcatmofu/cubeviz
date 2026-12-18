@@ -12,9 +12,9 @@
 | 対象 | 3×3×3ルービックキューブ専用（N×N×N一般化は対象外） |
 | 構成 | Cargo workspace（コアライブラリ + CLI + 将来WASM/ビューア） |
 | 入力形式 | Rust構造体 / JSON（シリアライズ形式は内部構造から分離） |
-| 出力形式 | SVG・PNG（静止画）、GIF・アニメーションWebP（動画） |
+| 出力形式 | SVG・PNG・WebP（静止画）、GIF・アニメーションWebP（動画） |
 | 描画方式 | CPU描画（GPU非必須、外部言語ランタイム非依存） |
-| 性能目標 | ネイティブCPUリアルタイム描画時に 60 FPS（1フレーム 16.67 ms 以内）→ **達成済み（実測 275〜447 FPS）** |
+| 性能目標 | ネイティブCPUリアルタイム描画時に 60 FPS（1フレーム 16.67 ms 以内）→ **達成済み（実測 315〜509 FPS）** |
 | 対象外 | ロボットのアーム・リフトの描画 |
 
 ---
@@ -242,7 +242,7 @@ flowchart LR
     F --> G[2D描画命令列<br/>Polygon / Path / Text]
     G --> H[SVGバックエンド]
     G --> I["CPUラスターバックエンド<br/>(tiny-skia: RGBA8 / PNG)"]
-    I --> J["アニメーションエンコーダ<br/>(CLI: GIF89a / WebP)"]
+    I --> J["CLIエンコーダ<br/>(静止画 WebP / 動画 GIF89a・WebP)"]
 ```
 
 ### 3Dフィット計算（固定カメラ）
@@ -287,7 +287,7 @@ flowchart LR
   1. **CLIオプション**：`cubeviz render fig01.json --defaults thesis-defaults.json -o fig01.svg`（複数指定時は左から順に適用）
   2. **JSON内の `extends`**：単一文字列 `"extends": "./thesis-defaults.json"`（記述元ファイルからの相対パス解決、循環参照はエラー）
   ```text
-  組み込みデフォルト < CLI --defaults < JSON内の extends（親→子） < 個別JSON本体
+  組み込みデフォルト < CLI --defaults < JSON内の extends（親→子） < 個別JSON本体 < CLI明示上書き（--font / --background 等）
   ```
 - **フィールド単位のマージ**：`style` / `view` / `camera` / `palette` / `animation` 等のオブジェクトはフィールド単位でディープマージし、`annotations` や `state.moves` は明示指定時に置換（`null` で解除、省略で継承）する。
 

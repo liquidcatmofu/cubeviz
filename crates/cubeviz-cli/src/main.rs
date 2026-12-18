@@ -10,10 +10,14 @@ use cubeviz::{
 };
 
 mod animation;
-use animation::{encode_animation, AnimationFormat};
+use animation::{encode_animation, encode_still_webp, AnimationFormat};
 
 #[derive(Parser, Debug)]
-#[command(name = "cubeviz", version, about = "Render Rubik's cube scenes to SVG or PNG")]
+#[command(
+    name = "cubeviz",
+    version,
+    about = "Render Rubik's cube scenes to SVG, PNG, WebP, or GIF"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -23,6 +27,7 @@ struct Cli {
 enum OutputFormat {
     Svg,
     Png,
+    Webp,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -49,7 +54,7 @@ impl From<EasingArg> for Easing {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
-    /// Render a scene JSON file to SVG or PNG
+    /// Render a scene JSON file to SVG, PNG, or WebP
     Render {
         /// Input scene JSON file
         input: PathBuf,
@@ -65,6 +70,9 @@ enum Commands {
         /// Override the font path from the scene style
         #[arg(long = "font", value_name = "PATH")]
         font: Option<PathBuf>,
+        /// Override background color (raster: #RGB/#RRGGBB/#RRGGBBAA/white/black/transparent; SVG: any CSS color)
+        #[arg(long = "background", value_name = "COLOR")]
+        background: Option<String>,
         /// Validate that an explicit state.cubie initial state is physically solvable
         #[arg(long = "validate-solvable")]
         validate_solvable: bool,
@@ -91,6 +99,9 @@ enum Commands {
         /// Override the font path from the scene style
         #[arg(long = "font", value_name = "PATH")]
         font: Option<PathBuf>,
+        /// Override background color (raster: #RGB/#RRGGBB/#RRGGBBAA/white/black/transparent; SVG: any CSS color)
+        #[arg(long = "background", value_name = "COLOR")]
+        background: Option<String>,
         /// Frames per second (default 30)
         #[arg(long = "fps", value_name = "N")]
         fps: Option<u32>,
@@ -131,6 +142,7 @@ fn run(cli: Cli) -> Result<(), String> {
             format,
             defaults,
             font,
+            background,
             validate_solvable,
         } => {
             let mut combined = SceneSpec::default();
@@ -156,6 +168,9 @@ fn run(cli: Cli) -> Result<(), String> {
             if let Some(font_path) = font {
                 scene.style.font = Some(font_path.to_string_lossy().into_owned());
             }
+            if let Some(bg) = background {
+                scene.style.background = bg;
+            }
 
             let format = match format {
                 Some(f) => f,
@@ -177,6 +192,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 }
                 OutputFormat::Png => render_png(&scene, font_bytes.as_deref())
                     .map_err(|e| e.to_string())?,
+                OutputFormat::Webp => encode_still_webp(&scene, font_bytes.as_deref())?,
             };
             write_output(output.as_deref(), &bytes)
         }
@@ -188,6 +204,7 @@ fn run(cli: Cli) -> Result<(), String> {
             format,
             defaults,
             font,
+            background,
             fps,
             move_ms,
             pause_ms,
@@ -223,6 +240,9 @@ fn run(cli: Cli) -> Result<(), String> {
                 })?;
             if let Some(font_path) = font {
                 scene.style.font = Some(font_path.to_string_lossy().into_owned());
+            }
+            if let Some(bg) = background {
+                scene.style.background = bg;
             }
 
             let format = match format {
@@ -334,12 +354,13 @@ fn detect_format(output: Option<&Path>) -> Result<OutputFormat, String> {
     match path.extension().and_then(|ext| ext.to_str()) {
         Some(ext) if ext.eq_ignore_ascii_case("svg") => Ok(OutputFormat::Svg),
         Some(ext) if ext.eq_ignore_ascii_case("png") => Ok(OutputFormat::Png),
+        Some(ext) if ext.eq_ignore_ascii_case("webp") => Ok(OutputFormat::Webp),
         Some(ext) => Err(format!(
-            "unsupported output extension '.{ext}' for {}; use .svg/.png or pass --format",
+            "unsupported output extension '.{ext}' for {}; use .svg/.png/.webp or pass --format",
             path.display()
         )),
         None => Err(format!(
-            "cannot infer output format from {} (no extension); pass --format svg|png",
+            "cannot infer output format from {} (no extension); pass --format svg|png|webp",
             path.display()
         )),
     }

@@ -1,7 +1,7 @@
 # cubeviz
 
 3×3×3 ルービックキューブの任意の状態を可視化する、軽量な Rust 製描画ライブラリおよび CLI ツールです。  
-GPU や外部ランタイムに依存せず、CPU のみで **SVG / PNG 静止画** および **GIF / アニメーション WebP** を高速に生成できます。
+GPU や外部ランタイムに依存せず、CPU のみで **SVG / PNG / WebP 静止画** および **GIF / アニメーション WebP** を高速に生成できます。
 
 ## 生成例
 
@@ -23,7 +23,7 @@ GPU や外部ランタイムに依存せず、CPU のみで **SVG / PNG 静止�
 - **マスク表示**：`oll`, `pll`, `f2l`, `cross`（物理的に不完全な教材・論文向け図も自由に描画可能）
 - **描画モード**：3D立体図（平行投影 / 透視投影・1軸3層BSP遮蔽による部分回転・対面同時回転対応）および 2D展開図（`net2d`）
 - **注釈・装飾**：ステッカーラベル、枠強調（`highlight`）、実回転角（`+90°` / `-90°` / `180°`）に一致した面回転矢印（`face_arrow`＋順番バッジ）、ステッカー間置換矢印（`sticker_arrow`）
-- **フォントの SVG パス化**：`text_mode: "path"` で `.ttf` / `.otf` グリフを `<path>` にアウトライン化し、環境非依存の SVG / PNG を出力
+- **フォントの SVG パス化**：`text_mode: "path"` で `.ttf` / `.otf` グリフを `<path>` にアウトライン化し、環境非依存の SVG / PNG / WebP を出力
 - **設定の継承と分離**：`--defaults` と JSON 内の `extends`、3状態パッチ（省略＝継承 / `null`＝解除 / 値＝上書き）で論文・スライドの図を一括管理
 - **アニメーション出力**：手順列からのイージング付きフレーム補間・逆順再生（`reverse` / `--reverse`）・GIF / アニメーション WebP 出力
 
@@ -73,8 +73,9 @@ cargo build --release -p cubeviz-cli
 # SVG出力（-o 省略時は標準出力）
 cubeviz render fig.json -o fig.svg
 
-# PNG出力（拡張子 .png から自動判定、または --format png）
+# PNG / WebP 出力（拡張子 .png / .webp から自動判定、または --format png|webp）
 cubeviz render fig.json -o fig.png
+cubeviz render fig.json --background "#FFFFFF" -o fig.webp
 
 # 共通デフォルト適用＋フォント指定＋物理的成立性チェック（state.cubie対象）
 cubeviz render fig.json --defaults thesis-defaults.json --font ./Inter-Bold.ttf --validate-solvable -o fig.svg
@@ -83,9 +84,9 @@ cubeviz render fig.json --defaults thesis-defaults.json --font ./Inter-Bold.ttf 
 ### アニメーションの生成（`cubeviz animate`）
 
 ```bash
-# 完成状態から手順を WebP / GIF として出力
+# 完成状態から手順を WebP / GIF として出力（--background で背景色の上書きも可能）
 cubeviz animate --moves "U1D3 R2L1 F1B3" --fps 30 --move-ms 350 -o demo.webp
-cubeviz animate --moves "R U R' U'" -o demo.gif
+cubeviz animate --moves "R U R' U'" --background "#FFFFFF" -o demo.gif
 
 # 開始状態とアニメーション設定を JSON に記述して実行（reverse: true で逆手順再生）
 cubeviz animate solve.json --defaults slide-defaults.json -o solve.webp

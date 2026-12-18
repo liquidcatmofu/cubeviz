@@ -1,4 +1,5 @@
-//! Animation encoders for the CLI frontend: GIF89a (pure Rust) and animated WebP.
+//! Image and animation encoders for the CLI frontend: GIF89a (pure Rust),
+//! animated WebP, and static WebP.
 
 use cubeviz::{
     build_draw_list_with_outline_font, AnimationTimeline, OutlineFont, Rasterizer, RgbaFrame,
@@ -183,7 +184,14 @@ pub fn encode_webp(
 
     let mut rasterizer = Rasterizer::new();
     let mut frame = RgbaFrame::new(0, 0);
-    let mut encoder = webp_animation::Encoder::new((width, height))
+    let options = webp_animation::EncoderOptions {
+        encoding_config: Some(webp_animation::EncodingConfig {
+            encoding_type: webp_animation::EncodingType::Lossless,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut encoder = webp_animation::Encoder::new_with_options((width, height), options)
         .map_err(|e| format!("WebP encoder init failed: {e}"))?;
 
     let mut prev_ts: i64 = -1;
@@ -210,6 +218,37 @@ pub fn encode_webp(
     let data = encoder
         .finalize(final_ts_i32)
         .map_err(|e| format!("WebP animation finalization failed: {e}"))?;
+    Ok(data.to_vec())
+}
+
+/// Render a single `scene` and encode it as a static WebP byte stream.
+pub fn encode_still_webp(scene: &Scene, font_bytes: Option<&[u8]>) -> Result<Vec<u8>, String> {
+    // WebP canvas limit is 16383x16383.
+    let (width, height) = checked_canvas_dims(scene, 16383, "WebP")?;
+    let parsed_font = font_bytes
+        .map(OutlineFont::parse)
+        .transpose()
+        .map_err(|e| e.to_string())?;
+
+    let mut rasterizer = Rasterizer::new();
+    let mut frame = RgbaFrame::new(0, 0);
+    render_scene(scene, &mut rasterizer, &mut frame, parsed_font.as_ref())?;
+
+    let options = webp_animation::EncoderOptions {
+        encoding_config: Some(webp_animation::EncodingConfig {
+            encoding_type: webp_animation::EncodingType::Lossless,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let mut encoder = webp_animation::Encoder::new_with_options((width, height), options)
+        .map_err(|e| format!("WebP encoder init failed: {e}"))?;
+    encoder
+        .add_frame(&frame.data, 0)
+        .map_err(|e| format!("WebP encoding failed: {e}"))?;
+    let data = encoder
+        .finalize(1)
+        .map_err(|e| format!("WebP finalization failed: {e}"))?;
     Ok(data.to_vec())
 }
 

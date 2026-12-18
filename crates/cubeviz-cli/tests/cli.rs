@@ -393,6 +393,235 @@ fn render_png_by_extension_and_format_flag() {
     assert_svg_sane(&svg);
 }
 
+/// Parse top-level RIFF chunk FourCCs inside a WebP container.
+fn webp_chunk_fourccs(bytes: &[u8]) -> Vec<[u8; 4]> {
+    assert!(bytes.len() >= 12, "WebP buffer shorter than RIFF header");
+    assert_eq!(&bytes[..4], b"RIFF", "missing RIFF header");
+    assert_eq!(&bytes[8..12], b"WEBP", "missing WEBP FourCC");
+    let mut chunks = Vec::new();
+    let mut pos = 12usize;
+    while pos + 8 <= bytes.len() {
+        let fourcc: [u8; 4] = bytes[pos..pos + 4].try_into().unwrap();
+        let size = u32::from_le_bytes(bytes[pos + 4..pos + 8].try_into().unwrap()) as usize;
+        chunks.push(fourcc);
+        pos = pos + 8 + size + (size & 1);
+    }
+    chunks
+}
+
+#[test]
+fn render_webp_by_extension_and_format_flag() {
+    let dir = TempDir::new("render-webp");
+    let scene = dir.write(
+        "scene.json",
+        r##"{
+            "state": { "moves": "R U R' U'" },
+            "style": { "width": 120, "height": 80, "background": "transparent" }
+        }"##,
+    );
+    let out = dir.path.join("out.webp");
+
+    // Auto-detected from .webp extension.
+    let output = cubeviz()
+        .arg("render")
+        .arg(&scene)
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stdout.is_empty());
+    let bytes = fs::read(&out).unwrap();
+    let chunks = webp_chunk_fourccs(&bytes);
+    assert!(
+        !chunks.contains(b"ANIM"),
+        "still WebP should not contain an ANIM chunk (chunks={chunks:?})"
+    );
+    assert!(
+        chunks.contains(b"VP8L"),
+        "still WebP should be encoded as lossless VP8L (chunks={chunks:?})"
+    );
+
+    // Decode the single WebP frame and verify dimensions + transparent corner pixel.
+    let decoder = webp_animation::Decoder::new(&bytes).unwrap();
+    let frames: Vec<_> = decoder.into_iter().collect();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].dimensions(), (120, 80));
+    assert_eq!(&frames[0].data()[..4], &[0, 0, 0, 0]);
+
+    // Explicit --format webp overrides a non-.webp extension.
+    let forced = dir.path.join("forced.bin");
+    let output = cubeviz()
+        .arg("render")
+        .arg(&scene)
+        .arg("--format")
+        .arg("webp")
+        .arg("-o")
+        .arg(&forced)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let forced_bytes = fs::read(&forced).unwrap();
+    let forced_chunks = webp_chunk_fourccs(&forced_bytes);
+    assert!(!forced_chunks.contains(b"ANIM"));
+
+    // Explicit --format webp to stdout.
+    let output = cubeviz()
+        .arg("render")
+        .arg(&scene)
+        .arg("--format")
+        .arg("webp")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout_chunks = webp_chunk_fourccs(&output.stdout);
+    assert!(!stdout_chunks.contains(b"ANIM"));
+}
+
+#[test]
+fn background_flag_overrides_scene_style_in_render_and_animate() {
+    let dir = TempDir::new("bg-flag");
+    let defaults = dir.write(
+        "defaults.json",
+        r##"{ "style": { "width": 64, "height": 64, "background": "#000000" } }"##,
+    );
+    let scene = dir.write(
+        "scene.json",
+        r##"{
+            "state": { "moves": "R U" },
+            "style": { "background": "transparent" }
+        }"##,
+    );
+
+    // SVG: --background "#123456" overrides both --defaults and scene JSON.
+    let output = cubeviz()
+        .arg("render")
+        .arg(&scene)
+        .arg("--defaults")
+        .arg(&defaults)
+        .arg("--background")
+        .arg("#123456")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let svg = String::from_utf8(output.stdout).unwrap();
+    assert_svg_sane(&svg);
+    assert!(
+        svg.contains(r##"fill="#123456""##),
+        "expected overridden background rect in SVG"
+    );
+
+    // SVG: --background transparent suppresses the JSON background.
+    let white_scene = dir.write(
+        "white.json",
+        r##"{ "style": { "width": 64, "height": 64, "background": "#FFFFFF" } }"##,
+    );
+    let output = cubeviz()
+        .arg("render")
+        .arg(&white_scene)
+        .arg("--background")
+        .arg("transparent")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let svg = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        !svg.contains(r##"<rect x="0" y="0""##),
+        "expected transparent override to omit background rect"
+    );
+
+    // Still WebP: --background "#112233" renders exact RGB pixels in corner.
+    let webp_out = dir.path.join("bg.webp");
+    let output = cubeviz()
+        .arg("render")
+        .arg(&scene)
+        .arg("--defaults")
+        .arg(&defaults)
+        .arg("--background")
+        .arg("#112233")
+        .arg("-o")
+        .arg(&webp_out)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let webp_bytes = fs::read(&webp_out).unwrap();
+    let decoder = webp_animation::Decoder::new(&webp_bytes).unwrap();
+    let frames: Vec<_> = decoder.into_iter().collect();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(&frames[0].data()[..4], &[0x11, 0x22, 0x33, 0xFF]);
+
+    // Invalid background color fails cleanly on raster output.
+    let bad_out = dir.path.join("bad.webp");
+    let output = cubeviz()
+        .arg("render")
+        .arg(&scene)
+        .arg("--defaults")
+        .arg(&defaults)
+        .arg("--background")
+        .arg("not-a-color")
+        .arg("-o")
+        .arg(&bad_out)
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "invalid color should fail for WebP");
+
+    // Animate: --background "#FFFFFF" actually fills decoded GIF background pixels.
+    let gif_out = dir.path.join("bg.gif");
+    let output = cubeviz()
+        .arg("animate")
+        .arg(&scene)
+        .arg("--defaults")
+        .arg(&defaults)
+        .arg("--moves")
+        .arg("R")
+        .arg("--fps")
+        .arg("10")
+        .arg("--move-ms")
+        .arg("100")
+        .arg("--start-hold-ms")
+        .arg("0")
+        .arg("--end-hold-ms")
+        .arg("0")
+        .arg("--background")
+        .arg("#FFFFFF")
+        .arg("-o")
+        .arg(&gif_out)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let gif_bytes = fs::read(&gif_out).unwrap();
+    assert_eq!(&gif_bytes[..6], b"GIF89a");
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    let mut gif_decoder = options.read_info(std::io::Cursor::new(&gif_bytes)).unwrap();
+    let first_frame = gif_decoder.read_next_frame().unwrap().unwrap();
+    assert_eq!(&first_frame.buffer[..4], &[255, 255, 255, 255]);
+}
+
 #[test]
 fn animate_produces_gif89a_with_expected_dimensions_and_loop() {
     let dir = TempDir::new("animate-gif");
