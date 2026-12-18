@@ -372,7 +372,4 @@ flowchart LR
 
 ## 8. 残りの未決定事項
 
-- ライセンス（MIT / Apache-2.0 等）
-- 使用する最小依存クレート（`serde`, `serde_json`, `clap` 等。3D演算は軽量な自前実装か `glam` か）
-- ラスター化方式の最終選定（PNG出力は `resvg` に寄せるか、`tiny-skia` でパス描画＋ラスター化を統一するか）
 - リアルタイム表示時の通信プロトコル（TCP / WebSocket / stdin、JSON / CBOR 等）

@@ -1,0 +1,128 @@
+# cubeviz
+
+3×3×3 ルービックキューブの任意の状態を可視化する、軽量な Rust 製描画ライブラリおよび CLI ツールです。  
+GPU や外部ランタイムに依存せず、CPU のみで **SVG / PNG 静止画** および **GIF / アニメーション WebP** を高速に生成できます。
+
+## 主な機能
+
+- **多様な状態指定**：標準回転記号（`R U R' U2`, `M/E/S`, `x/y/z`）、ソルバー記法（`U1/U2/U3`・対面同時回転 `U1D3 R2L1`）、`cp/co/ep/eo`、54枚ステッカー文字列・6×9配列（任意 `#RRGGBB`・グレー・非表示対応）
+- **マスク表示**：`oll`, `pll`, `f2l`, `cross`（物理的に不完全な教材・論文向け図も自由に描画可能）
+- **描画モード**：3D立体図（平行投影 / 透視投影・1軸3層BSP遮蔽による部分回転・対面同時回転対応）および 2D展開図（`net2d`）
+- **注釈・装飾**：ステッカーラベル、枠強調（`highlight`）、実回転角（`+90°` / `-90°` / `180°`）に一致した面回転矢印（`face_arrow`＋順番バッジ）、ステッカー間置換矢印（`sticker_arrow`）
+- **フォントの SVG パス化**：`text_mode: "path"` で `.ttf` / `.otf` グリフを `<path>` にアウトライン化し、環境非依存の SVG / PNG を出力
+- **設定の継承と分離**：`--defaults` と JSON 内の `extends`、3状態パッチ（省略＝継承 / `null`＝解除 / 値＝上書き）で論文・スライドの図を一括管理
+- **アニメーション出力**：手順列からのイージング付きフレーム補間・逆順再生（`reverse` / `--reverse`）・GIF / アニメーション WebP 出力
+
+## 構成
+
+```text
+cubeviz/
+├── crates/
+│   ├── cubeviz/       # コアライブラリ（OS・I/O非依存、wasm32対応）
+│   └── cubeviz-cli/   # CLIフロントエンド（バイナリ名: cubeviz）
+└── docs/
+    └── design.md      # 詳細設計仕様書
+```
+
+## ビルド・テスト
+
+```bash
+# ワークスペース全体のテスト
+cargo test --workspace
+
+# コアの全featureテスト（serde, text-path, raster）
+cargo test -p cubeviz --all-features
+
+# コアの最小ビルド確認（外部依存なし）
+cargo check -p cubeviz --no-default-features
+
+# CLIのリリースビルド
+cargo build --release -p cubeviz-cli
+```
+
+## CLI の使い方
+
+### 静止画の生成（`cubeviz render`）
+
+最小限の JSON（例：`fig.json`）：
+
+```json
+{
+  "state": {
+    "moves": "R U R' U'"
+  }
+}
+```
+
+```bash
+# SVG出力（-o 省略時は標準出力）
+cubeviz render fig.json -o fig.svg
+
+# PNG出力（拡張子 .png から自動判定、または --format png）
+cubeviz render fig.json -o fig.png
+
+# 共通デフォルト適用＋フォント指定＋物理的成立性チェック
+cubeviz render fig.json --defaults thesis-defaults.json --font ./Inter-Bold.ttf --validate-solvable -o fig.svg
+```
+
+### アニメーションの生成（`cubeviz animate`）
+
+```bash
+# 完成状態から手順を WebP / GIF として出力
+cubeviz animate --moves "U1D3 R2L1 F1B3" --fps 30 --move-ms 350 -o demo.webp
+cubeviz animate --moves "R U R' U'" -o demo.gif
+
+# 開始状態とアニメーション設定を JSON に記述して実行（reverse: true で逆手順再生）
+cubeviz animate solve.json --defaults slide-defaults.json -o solve.webp
+```
+
+JSON での `animation` 設定例（`solve.json`）：
+
+```json
+{
+  "extends": "./slide-defaults.json",
+  "state": { "moves": "R U2 F' U1D3" },
+  "animation": {
+    "moves": "R U2 F' U1D3",
+    "reverse": true,
+    "fps": 30,
+    "move_ms": 320,
+    "pause_ms": 80,
+    "start_hold_ms": 300,
+    "end_hold_ms": 600,
+    "easing": "ease-in-out"
+  }
+}
+```
+
+## ライブラリとしての利用
+
+`crates/cubeviz` は OS・ファイル I/O 非依存で、構造体を直接渡して SVG / RGBA / PNG を生成できます。
+
+```rust
+use cubeviz::{render_svg, CubeState, Scene};
+
+let mut scene = Scene::default();
+scene.state = CubeState::from_moves("R U R' U'")?;
+let svg: String = render_svg(&scene)?;
+```
+
+### Feature Flags（`cubeviz`）
+
+| Feature | デフォルト | 内容 |
+| --- | :---: | --- |
+| `serde` | ON | `SceneSpec` の JSON パース・3状態マージ |
+| `text-path` | OFF | `ttf-parser` によるフォントの SVG `<path>` アウトライン化 |
+| `raster` | OFF | `tiny-skia` による CPU ラスタライズ（`render_rgba` / `render_png` / `Rasterizer`） |
+
+## 性能（CPU ラスターベンチマーク）
+
+```bash
+cargo run --release -p cubeviz --features "text-path raster" --example bench_raster
+```
+
+Core i3-12100F / `--release` / AA ON / 部分回転 `U1D3`＋矢印＋パス化ラベルの条件で、512×512 は **約 430 FPS（平均 2.3 ms）**、800×800 は **約 275 FPS（平均 3.6 ms）** で動作します。
+
+## ライセンス
+
+[MIT License](LICENSE)
