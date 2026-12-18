@@ -35,7 +35,8 @@ cubeviz/
 │   ├── cubeviz/       # コアライブラリ（OS・I/O非依存、wasm32対応）
 │   └── cubeviz-cli/   # CLIフロントエンド（バイナリ名: cubeviz）
 └── docs/
-    └── design.md      # 詳細設計仕様書
+    ├── design.md      # 詳細設計仕様書
+    └── examples/      # 生成例JSONおよびSVG/WebP出力
 ```
 
 ## ビルド・テスト
@@ -47,8 +48,8 @@ cargo test --workspace
 # コアの全featureテスト（serde, text-path, raster）
 cargo test -p cubeviz --all-features
 
-# コアの最小ビルド確認（外部依存なし）
-cargo check -p cubeviz --no-default-features
+# コアの最小ビルド＆テスト確認（外部依存なし）
+cargo test -p cubeviz --no-default-features
 
 # CLIのリリースビルド
 cargo build --release -p cubeviz-cli
@@ -75,7 +76,7 @@ cubeviz render fig.json -o fig.svg
 # PNG出力（拡張子 .png から自動判定、または --format png）
 cubeviz render fig.json -o fig.png
 
-# 共通デフォルト適用＋フォント指定＋物理的成立性チェック
+# 共通デフォルト適用＋フォント指定＋物理的成立性チェック（state.cubie対象）
 cubeviz render fig.json --defaults thesis-defaults.json --font ./Inter-Bold.ttf --validate-solvable -o fig.svg
 ```
 

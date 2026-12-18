@@ -50,7 +50,7 @@ cubeviz/
 ### フォント供給とテキスト出力方式
 - テキスト出力は `style.text_mode` により以下の2方式を切り替え可能とする：
   - **`text`（デフォルト）**：SVG `<text>` 要素＋`font-family` 指定で出力。依存ゼロ。
-  - **`path`**：呼び出し側から `.ttf` / `.otf` のバイト列（`&[u8]`）を注入し、`ttf-parser` でグリフの輪郭を取得して2D描画命令列の `Path`（SVG `<path>`）へ変換する。
+  - **`path`**：呼び出し側から `.ttf` / `.otf` のバイト列（`&[u8]`）または事前パース済み `OutlineFont`（`build_draw_list_with_outline_font`）を注入し、`ttf-parser` でグリフの輪郭を取得して2D描画命令列の `Path`（SVG `<path>`）へ変換する。
 - **CLI / JSONからのフォント指定**：
   - JSONの `style.font` にフォントファイルパスを指定（記述元JSONからの相対パスで解決。継承元ファイルで指定された場合は継承元基準で解決）。
   - CLIの `--font <path>` でデフォルトフォントを指定・上書き可能。
@@ -211,7 +211,7 @@ CubeState → LayerTurn → Pose → View
 | `Style` | 外観設定 | パレット、線幅、ステッカー余白・角丸、背景色、サイズ、`text_mode`（`text` / `path`）、`font_family` / `font` |
 | `Annotation` | 注釈・装飾 | `label`（ステッカー上文字）、`highlight`（ステッカー枠強調）、`face_arrow`（実回転角 +90°/`cw`, -90°/`ccw`, 180°/`180` に一致した面回転矢印＋任意の順番バッジ `label`・`color`）、`sticker_arrow`（置換矢印＋任意 `color`）。`label`・`highlight` は親ステッカーと**同一のBSP順**で描画し、他層に隠れる場合は正しく遮蔽する。矢印・バッジは前面のオーバーレイ層に描画する |
 | `Scene` | 描画対象の集約 | `state`, `layer_turn`, `pose`, `view`, `style`, `annotations` |
-| `AnimationTimeline` | アニメーション補間 | 開始 `Scene`（初期 `layer_turn` はクリアされる）・回転記号列・`AnimConfig`（`fps`, `move_duration_ms`, `pause_ms`, `start_hold_ms`, `end_hold_ms`, `easing`: `Linear`/`EaseInOut`, `reverse`）から任意のフレーム時点の `Scene` を O(log N) で生成。180°手は `×1.4` 時間延長、目標角到達で離散状態を確定反映 |
+| `AnimationTimeline` | アニメーション補間 | 開始 `Scene`（初期 `layer_turn` はクリアされる）・回転記号列・`AnimConfig`（`fps`, `move_duration_ms`, `pause_ms`, `start_hold_ms`, `end_hold_ms`, `easing`: `Linear`/`EaseInOut`, `reverse`）から任意のフレーム時点の `Scene` を O(log N) で生成。各位相は累積 ms から端数キャリーでフレーム数を算出（180°手は `×1.4` 時間延長）、目標角到達で離散状態を確定反映 |
 
 ### 組み込みデフォルト値
 外部デフォルト・個別JSONで省略された項目は以下の値を採用する。
@@ -278,8 +278,8 @@ flowchart LR
 ### デフォルト設定の分離と3状態マージ規則
 - **3状態パッチ（`Patch<T>`）**：JSON入力用DTO（`SceneSpec`）では、各オプショナル項目を「**省略（`Missing`：親を継承） / `null`（`Clear`：解除して未設定・組み込みデフォルトへ戻す） / 値（`Set(T)`：上書き）**」の3状態で保持する。これにより親の `layer_turn` や `mask`、`moves`、`annotations` を子JSONで明示的に解除できる。
 - **排他グループ単位の置換**：
-  - `state` の初期状態（`cubie` vs `stickers`）は排他グループとして扱い、子が一方を指定したら親の初期状態グループごと置換する（`cubie` と `stickers` が両方残る衝突を防ぐ）。
-  - `pose` の表現形式（`up/front` vs `quat` vs `euler_deg`）も同様に排他グループ単位で置換する。
+  - `state` の初期状態（`cubie` vs `stickers`）は排他グループとして扱い、同一JSON内では `Set` 同士の同時指定のみエラーとする（`null` による `Clear` と別メンバーの `Set` の併用は許可）。マージ時に子が一方を指定したら親の初期状態グループごと置換する。
+  - `pose` の表現形式（`up/front` vs `quat` vs `euler_deg`）も同様に排他グループ単位で置換する（`up/front` 同士はフィールド単位マージ）。
 - **コアとCLIの責務分離**：
   - `cubeviz`（コア）：ファイルI/Oを持たず、`SceneSpec` 同士のディープマージと `Scene` への解決ロジックのみを提供する。
   - `cubeviz-cli`（CLI）：ファイル読み込み、相対パス解決、循環参照チェックを担当する。
@@ -308,7 +308,7 @@ flowchart LR
 ### 検証の分離（構造検証 vs 物理的成立性検証）
 - **構造検証（常に必須・未知フィールドは原則エラー `deny_unknown_fields`）**：
   - 配列長（コーナー8・エッジ12・ステッカー54）、番号範囲（`cp: 0..=7`, `co: 0..=2`, `ep: 0..=11`, `eo: 0..=1`）、注釈インデックス `0..=8`
-  - 数値範囲：NaN/Inf 禁止、`width > 0`, `height > 0`, `stroke_width >= 0`, `0 < fov_deg < 180`, `distance > near > 0`, `-90 <= elevation_deg <= 90`
+  - 数値範囲：NaN/Inf 禁止、`width > 0`, `height > 0`, `stroke_width >= 0`, `0 <= sticker_gap < 0.5`, `0 <= corner_radius <= 0.5`, `0 < fov_deg < 180`, `distance > near > 0`, `-90 <= elevation_deg <= 90`
   - `pose` の `up/front` は同面・対面を禁止（有効な24姿勢のみ）
   - 文字集合・回転記号の構文
 - **物理的成立性検証（オプショナル）**：
