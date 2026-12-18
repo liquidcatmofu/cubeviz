@@ -3,17 +3,17 @@
 //! Run with:
 //! `cargo run --release -p cubeviz --features "text-path raster" --example bench_raster`
 //!
-//! Measures `build_draw_list_with_font` + direct `tiny-skia` rasterization into
-//! a reused pixmap/frame buffer.  SVG serialization and PNG encoding are NOT
-//! included.
+//! Measures `build_draw_list_with_outline_font` + direct `tiny-skia`
+//! rasterization into a reused pixmap/frame buffer.  SVG serialization and PNG
+//! encoding are NOT included.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use cubeviz::{
-    build_draw_list_with_font, Annotation, ArrowDirection, Axis, Face, LayerAngles, LayerTurn,
-    Rasterizer, RgbaFrame, Scene, TextMode,
+    build_draw_list_with_outline_font, Annotation, ArrowDirection, Axis, Face, LayerAngles,
+    LayerTurn, OutlineFont, Rasterizer, RgbaFrame, Scene, TextMode,
 };
 
 const WARMUP_FRAMES: usize = 100;
@@ -121,6 +121,12 @@ fn run_case(
     let mut rasterizer = Rasterizer::new();
     let mut frame = RgbaFrame::new(width, height);
 
+    let outline_font = if with_labels {
+        font_bytes.map(|bytes| OutlineFont::parse(bytes).expect("parse outline font"))
+    } else {
+        None
+    };
+
     // Advance a partial U1D3 turn each frame: pos = -θ, neg = -θ.
     let mut draw_frame = |frame_index: usize, rasterizer: &mut Rasterizer, frame: &mut RgbaFrame| {
         let theta = ((frame_index as f64) * 2.0) % 90.0;
@@ -131,8 +137,8 @@ fn run_case(
                 pos: -theta,
             };
         }
-        let font = if with_labels { font_bytes } else { None };
-        let draw_list = build_draw_list_with_font(&scene, font).expect("build draw list");
+        let draw_list =
+            build_draw_list_with_outline_font(&scene, outline_font.as_ref()).expect("build draw list");
         rasterizer
             .rasterize_into(&draw_list, frame)
             .expect("rasterize");
@@ -185,7 +191,7 @@ fn main() {
         "Warmup: {WARMUP_FRAMES} frames, measured: {MEASURED_FRAMES} frames, anti-alias: ON"
     );
     println!(
-        "Mode: build_draw_list_with_font + direct tiny-skia rasterization (no SVG, no PNG encode)"
+        "Mode: build_draw_list_with_outline_font (reused OutlineFont) + direct tiny-skia rasterization (no SVG, no PNG encode)"
     );
     println!(
         "Scene: scramble R U R' U', partial U1D3 turn advanced every frame, face arrow{}",
@@ -214,7 +220,7 @@ fn main() {
         ));
         if let Some(font) = font_bytes.as_deref() {
             results.push(run_case(
-                &format!("{w}x{h} labels (glyph outline per frame)"),
+                &format!("{w}x{h} labels (reused OutlineFont)"),
                 w,
                 h,
                 true,

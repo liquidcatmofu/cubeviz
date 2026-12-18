@@ -136,7 +136,7 @@ let svg: String = render_svg(&scene)?;
 cargo run --release -p cubeviz --features "text-path raster" --example bench_raster
 ```
 
-Core i3-12100F / `--release` / AA ON / 部分回転 `U1D3`＋矢印＋パス化ラベルの条件で、512×512 は **約 430 FPS（平均 2.3 ms）**、800×800 は **約 275 FPS（平均 3.6 ms）** で動作します。
+Core i3-12100F / `--release` / AA ON / 部分回転 `U1D3`＋矢印＋パス化ラベル（`OutlineFont` 再利用）の条件で、512×512 は **約 500 FPS（平均 2.0 ms）**、800×800 は **約 315 FPS（平均 3.2 ms）** で動作します。
 
 ## ライセンス
 

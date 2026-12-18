@@ -389,14 +389,14 @@ flowchart LR
 | 8 | 一部完了 | アニメーション生成（GIF / WebP・`reverse`・JSON `animation`）完了。リアルタイム表示・`rubiks_cube_solver` 連携 / WASM クレートは今後 | `cubeviz animate` による GIF89a / WebP 出力・固定カメラ確認済み |
 
 ### 60 FPS 性能実測結果（段階7）
-- 計測条件：Linux x86_64 / Intel Core i3-12100F、`cargo run --release -p cubeviz --features "text-path raster" --example bench_raster`、AA ON、毎フレーム部分回転 `U1D3` 角度更新＋矢印、SVG/PNGエンコードなし、ウォームアップ100フレーム＋計測1000フレーム。
+- 計測条件：Linux x86_64 / Intel Core i3-12100F、`cargo run --release -p cubeviz --features "text-path raster" --example bench_raster`、AA ON、毎フレーム部分回転 `U1D3` 角度更新＋矢印（`OutlineFont` 再利用）、SVG/PNGエンコードなし、ウォームアップ100フレーム＋計測1000フレーム。
 
 | ケース | 平均 (ms) | p95 (ms) | FPS | 60 FPS目標 (≤16.67ms) |
 | --- | ---: | ---: | ---: | :---: |
-| 512×512 ラベルなし | 2.23 | 2.32 | 447.6 | PASS |
-| 512×512 ラベルあり（パス化） | 2.31 | 2.40 | 433.1 | PASS |
-| 800×800 ラベルなし | 3.54 | 3.67 | 282.8 | PASS |
-| 800×800 ラベルあり（パス化） | 3.63 | 3.76 | 275.3 | PASS |
+| 512×512 ラベルなし | 1.97 | 2.14 | 509.0 | PASS |
+| 512×512 ラベルあり（パス化・再利用） | 2.01 | 2.14 | 498.0 | PASS |
+| 800×800 ラベルなし | 3.07 | 3.27 | 325.4 | PASS |
+| 800×800 ラベルあり（パス化・再利用） | 3.17 | 3.36 | 315.4 | PASS |
 
 ---
 
