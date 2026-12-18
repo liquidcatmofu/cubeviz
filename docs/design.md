@@ -8,12 +8,13 @@
 | 項目 | 仕様 |
 | --- | --- |
 | 実装言語 | Rust |
+| ライセンス | MIT |
 | 対象 | 3×3×3ルービックキューブ専用（N×N×N一般化は対象外） |
 | 構成 | Cargo workspace（コアライブラリ + CLI + 将来WASM/ビューア） |
 | 入力形式 | Rust構造体 / JSON（シリアライズ形式は内部構造から分離） |
-| 出力形式 | SVG（初期優先）、PNG等のラスター画像（段階7以降） |
+| 出力形式 | SVG・PNG（静止画）、GIF・アニメーションWebP（動画） |
 | 描画方式 | CPU描画（GPU非必須、外部言語ランタイム非依存） |
-| 性能目標 | ネイティブCPUリアルタイム描画時に 60 FPS（1フレーム 16.67 ms 以内） |
+| 性能目標 | ネイティブCPUリアルタイム描画時に 60 FPS（1フレーム 16.67 ms 以内）→ **達成済み（実測 275〜447 FPS）** |
 | 対象外 | ロボットのアーム・リフトの描画 |
 
 ---
@@ -25,11 +26,14 @@ CLIおよび将来のWASM・リアルタイムビューアをすべて「コア�
 ```text
 cubeviz/
 ├── Cargo.toml                  # workspace定義
+├── LICENSE                     # MIT License
+├── README.md                   # 使い方・生成例
 ├── docs/
-│   └── design.md               # 本設計書
+│   ├── design.md               # 本設計書
+│   └── examples/               # 生成例JSONおよびSVG/WebP出力
 └── crates/
     ├── cubeviz/                # コアライブラリ（OS・I/O非依存、wasm32対応）
-    ├── cubeviz-cli/            # CLIフロントエンド（clap・ファイルI/O・PNG出力、バイナリ名: cubeviz）
+    ├── cubeviz-cli/            # CLIフロントエンド（render / animate、SVG/PNG/GIF/WebP出力、バイナリ名: cubeviz）
     └── cubeviz-wasm/           # [将来] cdylib + wasm-bindgen の薄いラッパー
 ```
 
@@ -40,7 +44,7 @@ cubeviz/
 - **feature構成**：
   - `serde`（デフォルト有効）：`SceneSpec` のJSONデシリアライズ／シリアライズ
   - `text-path`（オプショナル、CLIでは有効）：`ttf-parser` によるフォントのアウトライン（`<path>`）化
-  - `raster`（オプショナル、段階7以降）：`tiny-skia` 等によるCPUラスタライズ
+  - `raster`（オプショナル、CLIでは有効）：`tiny-skia` によるCPUラスタライズ（RGBA8 / PNG）
 - コアは `cargo check -p cubeviz --target wasm32-unknown-unknown`（デフォルトおよび `--features text-path`）が通る状態を維持する。
 
 ### フォント供給とテキスト出力方式
@@ -197,7 +201,7 @@ CubeState → LayerTurn → Pose → View
 
 ### 構成要素
 
-| 型（仮称） | 役割 | 主な内容・境界条件 |
+| 型 | 役割 | 主な内容・境界条件 |
 | --- | --- | --- |
 | `Sticker` | 1枚のステッカー状態 | `White`..`Orange` / `Gray` / `Hidden`(非表示) / `Rgb(u8, u8, u8)` |
 | `CubeState` | 54枚のステッカー状態 | `[[Sticker; 9]; 6]`。`solved()`, `from_moves()`, `from_cubie(cp, co, ep, eo)` を提供 |
@@ -205,8 +209,9 @@ CubeState → LayerTurn → Pose → View
 | `Pose` | キューブ全体の表示姿勢 | 排他的な3形式：`UpFront { up, front }`（有効な24姿勢）/ `Quat([f64; 4])` / `EulerDeg([f64; 3])` |
 | `View` | 視点・投影・レイアウト | `mode`: `"3d"` / `"net2d"`、`projection`: `"orthographic"` / `"perspective"`。カメラ球面座標：`azimuth_deg`（`+Z` 正面を `0°` とし `+Y` 軸周りに `+X` 方向へ正）、`elevation_deg`（`XZ` 平面を `0°` とし `+Y` 方向へ正、`-90°..=+90°`）。上方向は `+Y`、`|dot(view_dir, +Y)| > 0.999` のとき `-Z` へフォールバック |
 | `Style` | 外観設定 | パレット、線幅、ステッカー余白・角丸、背景色、サイズ、`text_mode`（`text` / `path`）、`font_family` / `font` |
-| `Annotation` | 注釈・装飾 | `label`（ステッカー上文字）、`highlight`（ステッカー枠強調）、`face_arrow`（面外回転矢印）、`sticker_arrow`（置換矢印）。`label`・`highlight` は親ステッカーと**同一のBSP順**で描画し、他層に隠れる場合は正しく遮蔽する。矢印はキューブ本体より前面のオーバーレイ層に描画する |
+| `Annotation` | 注釈・装飾 | `label`（ステッカー上文字）、`highlight`（ステッカー枠強調）、`face_arrow`（実回転角 +90°/`cw`, -90°/`ccw`, 180°/`180` に一致した面回転矢印＋任意の順番バッジ `label`・`color`）、`sticker_arrow`（置換矢印＋任意 `color`）。`label`・`highlight` は親ステッカーと**同一のBSP順**で描画し、他層に隠れる場合は正しく遮蔽する。矢印・バッジは前面のオーバーレイ層に描画する |
 | `Scene` | 描画対象の集約 | `state`, `layer_turn`, `pose`, `view`, `style`, `annotations` |
+| `AnimationTimeline` | アニメーション補間 | 開始 `Scene`・回転記号列・`AnimConfig`（`fps`, `move_duration_ms`, `pause_ms`, `start_hold_ms`, `end_hold_ms`, `easing`: `Linear`/`EaseInOut`, `reverse`）から任意のフレーム時点の `Scene` を生成。180°手は `×1.4` 時間延長、目標角到達で離散状態を確定反映 |
 
 ### 組み込みデフォルト値
 外部デフォルト・個別JSONで省略された項目は以下の値を採用する。
@@ -236,8 +241,12 @@ flowchart LR
     E --> F
     F --> G[2D描画命令列<br/>Polygon / Path / Text]
     G --> H[SVGバックエンド]
-    G --> I["CPUラスターバックエンド<br/>(将来: tiny-skia等)"]
+    G --> I["CPUラスターバックエンド<br/>(tiny-skia: RGBA8 / PNG)"]
+    I --> J["アニメーションエンコーダ<br/>(CLI: GIF89a / WebP)"]
 ```
+
+### 3Dフィット計算（固定カメラ）
+- 3D立体図では、回転・姿勢変更によってキューブが画面内で伸縮・移動する「ブリージング」を防ぐため、毎フレームの実ポリゴン境界ではなく**回転不変のキューブ外接球（`r = 2.60`）**を基準にスケールとセンタリングを行う（前面オーバーレイが外接球を超える場合のみ対称拡張）。
 
 ### 遮蔽処理（分離平面に基づくBSP方式）
 同時に回転できる軸を**1軸まで**と制約することで、3つの層（`-1`, `0`, `+1`）は2枚の平行な分離平面（`coord = ±0.5`）で完全に分離される。**透視投影と平行投影で判定基準を分ける**ことで、どちらの投影でも厳密な描画順を保証する。
@@ -279,13 +288,21 @@ flowchart LR
   ```text
   組み込みデフォルト < CLI --defaults < JSON内の extends（親→子） < 個別JSON本体
   ```
-- **フィールド単位のマージ**：`style` / `view` / `camera` / `palette` 等のオブジェクトはフィールド単位でディープマージし、`annotations` や `state.moves` は明示指定時に置換（`null` で解除、省略で継承）する。
+- **フィールド単位のマージ**：`style` / `view` / `camera` / `palette` / `animation` 等のオブジェクトはフィールド単位でディープマージし、`annotations` や `state.moves` は明示指定時に置換（`null` で解除、省略で継承）する。
 
 ### `state` の適用順と検証規則
 1. **初期状態（排他）**：`cubie`（`cp, co, ep, eo` の4配列すべて必須）または `stickers`（54文字文字列、または6×9配列。省略時は `solved`）。
    - 54文字文字列の面順は **`U, D, F, R, B, L`**（各面 `row_major` `0..=8`）、文字集合は `w, y, g, r, b, o`（6色）、`x`（グレー）、`.`（非表示）。任意RGBが必要な場合は6×9配列で `#RRGGBB` 文字列を指定できる。
 2. **手順適用**：`moves` が指定されていれば初期状態へ順に適用する。
-3. **マスク適用**：`mask`（組み込み名 `"oll"`, `"pll"`, `"f2l"`, `"cross"` 等、または保持対象を指定するオブジェクト形式）が指定されていれば最後に適用する。
+3. **マスク適用**：`mask` が指定されていれば最後に適用する（対象外ステッカーを `Gray` 化）：
+   - `"oll"`：Uセンター色と同じステッカーのみ保持
+   - `"pll"`：U面（9枚）＋上段側面（12枚）を保持
+   - `"f2l"`：D面（9枚）＋下2段側面（24枚）を保持
+   - `"cross"`：D面十字（5枚）＋隣接する下段中央側面（4枚）を保持
+
+### `animation` セクション（`cubeviz animate`）
+- `SceneSpec` にオプショナルな `animation` オブジェクト（`moves`, `reverse`, `fps`, `move_ms`, `pause_ms`, `start_hold_ms`, `end_hold_ms`, `easing`）を記述でき、`cubeviz render` では無視されるため1つのJSONから静止画・アニメーション双方を生成可能。
+- CLIオプション（`--moves`, `--reverse`, `--fps` 等）が指定された場合はJSONの値を上書きする。GIF/WebPエンコード時は連続する同一静止フレームを1枚に統合し、表示時間を合算してファイルサイズを抑える。
 
 ### 検証の分離（構造検証 vs 物理的成立性検証）
 - **構造検証（常に必須・未知フィールドは原則エラー `deny_unknown_fields`）**：
@@ -341,35 +358,49 @@ flowchart LR
     { "type": "face_arrow", "face": "U", "direction": "cw", "label": "1" },
     { "type": "face_arrow", "face": "R", "direction": "180", "label": "2" },
     { "type": "sticker_arrow", "from": ["U", 0], "to": ["U", 2] }
-  ]
+  ],
+  "animation": {
+    "moves": "U1D3 R2",
+    "reverse": false,
+    "fps": 30,
+    "move_ms": 350,
+    "pause_ms": 80,
+    "start_hold_ms": 300,
+    "end_hold_ms": 600,
+    "easing": "ease-in-out"
+  }
 }
 ```
 
 ---
 
-## 7. 開発ロードマップと性能測定条件
+## 7. 開発ロードマップと性能実測結果
 
-卒業論文に必要な図を早期に生成することを最優先する。
+| 段階 | 状態 | 内容 | 完了条件・実績 |
+| --- | :---: | --- | --- |
+| 1 | 完了 | Workspace構築・データモデル・座標系・状態操作（回転記号・`cp/co/ep/eo`） | `rubik_cube_core` 全45手および `solver`↔`row_major` 往復変換テスト通過 |
+| 2 | 完了 | 3D形状生成・座標投影・BSP遮蔽ソート（平行/透視）・展開図レイアウト | 2D描画命令列＋境界視点（0°/90°/負角/真横/分離平面上）テスト通過 |
+| 3 | 完了 | SVGバックエンド | 完成・スクランブル・部分回転状態のSVG出力をプレビュー確認済み |
+| 4 | 完了 | JSON入出力（`Patch<T>` マージ・`extends`・`--defaults`）・CLI（`cubeviz render`） | 共有デフォルト＋個別JSONからのSVG生成・循環検知テスト通過 |
+| 5 | 完了 | マスク・注釈（文字・強調・実回転角矢印・バッジ）・フォントパス化（`ttf-parser`） | `<text>` 0個の環境非依存SVG出力をプレビュー確認済み |
+| 6 | 準備完了 | 卒業論文の図の生成・Typst組み込み検証 | 必要機能は実装済み（実論文への組み込みは随時） |
+| 7 | 完了 | CPUラスター描画（`tiny-skia`）・PNG出力・60 FPS 性能測定 | 下記実測で 60 FPS（16.67 ms/frame）を4倍以上の余裕で達成 |
+| 8 | 一部完了 | アニメーション生成（GIF / WebP・`reverse`・JSON `animation`）完了。リアルタイム表示・`rubiks_cube_solver` 連携 / WASM クレートは今後 | `cubeviz animate` による GIF89a / WebP 出力・固定カメラ確認済み |
 
-| 段階 | 内容 | 完了条件の目安 |
-| --- | --- | --- |
-| 1 | Workspace構築・データモデル・座標系・状態操作（回転記号・`cp/co/ep/eo`） | ユニットテストで `rubik_cube_core` 全45手および `solver`↔`row_major` 往復変換の一致を確認 |
-| 2 | 3D形状生成・座標投影・BSP遮蔽ソート（平行/透視）・展開図レイアウト | 2D描画命令列の生成＋境界視点（0°/90°/負角/真横/分離平面上）テスト通過 |
-| 3 | SVGバックエンド | 完成状態・スクランブル状態・部分回転状態のSVG出力を目視確認 |
-| 4 | JSON入出力（`Patch<T>` マージ・`extends`・`--defaults`）・CLI（`cubeviz render`） | 共有デフォルト＋個別JSONからSVGを一括生成できる |
-| 5 | 不完全状態（マスク/任意配色）・注釈（文字・矢印・強調）・フォントパス化（`ttf-parser`） | 卒論に必要な表現が一通り描け、環境非依存のSVGを出力できる |
-| 6 | 卒業論文の図の生成・Typst組み込み検証 | 実際の論文図を安定して生成できる |
-| 7 | CPUラスター描画（`tiny-skia` / `resvg` 等）・PNG出力・性能測定 | 下記条件でネイティブ 60 FPS（16.67 ms/frame 以内）を実測確認 |
-| 8 | アニメーション生成（GIF / WebP）・リアルタイム表示・`rubiks_cube_solver` 連携 / WASM対応 | 手順列からイージング付きGIF/WebPを出力でき、外部からの状態更新をリアルタイム描画できる |
+### 60 FPS 性能実測結果（段階7）
+- 計測条件：Linux x86_64 / Intel Core i3-12100F、`cargo run --release -p cubeviz --features "text-path raster" --example bench_raster`、AA ON、毎フレーム部分回転 `U1D3` 角度更新＋矢印、SVG/PNGエンコードなし、ウォームアップ100フレーム＋計測1000フレーム。
 
-### 60 FPS 性能測定の前提条件（段階7）
-- 対象はネイティブCPUリアルタイム描画（WASM性能は別枠で測定）。
-- SVG文字列を経由せず、**2D描画命令列から直接CPUラスタライズ**する（PNGエンコード時間は含めない）。
-- `cargo --release` ビルド、ウォームアップ後に一定フレーム数（例：1000フレーム）を計測し、平均および p95（16.67 ms 以内）を記録する。
-- 解像度（例：512×512 / 800×800）、CPU・OS環境、アンチエイリアス有無、文字描画およびグリフキャッシュ有無を明記する。
+| ケース | 平均 (ms) | p95 (ms) | FPS | 60 FPS目標 (≤16.67ms) |
+| --- | ---: | ---: | ---: | :---: |
+| 512×512 ラベルなし | 2.23 | 2.32 | 447.6 | PASS |
+| 512×512 ラベルあり（パス化） | 2.31 | 2.40 | 433.1 | PASS |
+| 800×800 ラベルなし | 3.54 | 3.67 | 282.8 | PASS |
+| 800×800 ラベルあり（パス化） | 3.63 | 3.76 | 275.3 | PASS |
 
 ---
 
-## 8. 残りの未決定事項
+## 8. 今後の課題（段階8後半）
 
-- リアルタイム表示時の通信プロトコル（TCP / WebSocket / stdin、JSON / CBOR 等）
+- リアルタイム表示時の通信プロトコル（TCP / WebSocket / stdin、JSON / CBOR 等）とビューア実装
+- `rubiks_cube_solver` とのリアルタイム連携
+- `crates/cubeviz-wasm`（`cdylib` + `wasm-bindgen`）ラッパーの追加
