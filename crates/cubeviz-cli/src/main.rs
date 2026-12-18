@@ -1,0 +1,231 @@
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand, ValueEnum};
+use cubeviz::{
+    render_png, render_svg, render_svg_with_font, Patch, ResolveOptions, SceneSpec, TextMode,
+};
+
+#[derive(Parser, Debug)]
+#[command(name = "cubeviz", version, about = "Render Rubik's cube scenes to SVG or PNG")]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum OutputFormat {
+    Svg,
+    Png,
+}
+
+#[derive(Subcommand, Debug)]
+enum Commands {
+    /// Render a scene JSON file to SVG or PNG
+    Render {
+        /// Input scene JSON file
+        input: PathBuf,
+        /// Write the rendered image to this file instead of stdout
+        #[arg(short = 'o', long = "output", value_name = "OUTPUT")]
+        output: Option<PathBuf>,
+        /// Output format (auto-detected from -o extension; defaults to svg)
+        #[arg(long = "format", value_enum, value_name = "FORMAT")]
+        format: Option<OutputFormat>,
+        /// Base default JSON files, applied left to right before the input
+        #[arg(long = "defaults", value_name = "FILE")]
+        defaults: Vec<PathBuf>,
+        /// Override the font path from the scene style
+        #[arg(long = "font", value_name = "PATH")]
+        font: Option<PathBuf>,
+        /// Validate that an explicit state.cubie initial state is physically solvable
+        #[arg(long = "validate-solvable")]
+        validate_solvable: bool,
+    },
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("error: {message}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn run(cli: Cli) -> Result<(), String> {
+    match cli.command {
+        Commands::Render {
+            input,
+            output,
+            format,
+            defaults,
+            font,
+            validate_solvable,
+        } => {
+            let mut combined = SceneSpec::default();
+            for default_path in &defaults {
+                let mut stack = Vec::new();
+                let spec = load_spec_file(default_path, &mut stack)
+                    .map_err(|e| format!("{}: {e}", default_path.display()))?;
+                combined = combined.merge(&spec);
+            }
+
+            let mut stack = Vec::new();
+            let input_spec = load_spec_file(&input, &mut stack)
+                .map_err(|e| format!("{}: {e}", input.display()))?;
+            combined = combined.merge(&input_spec);
+
+            let mut scene = combined
+                .resolve_with_options(ResolveOptions { validate_solvable })
+                .map_err(|e| format!("{}: {e}", input.display()))?;
+            if let Some(font_path) = font {
+                scene.style.font = Some(font_path.to_string_lossy().into_owned());
+            }
+
+            let format = match format {
+                Some(f) => f,
+                None => detect_format(output.as_deref())?,
+            };
+
+            let font_bytes = match scene.style.text_mode {
+                TextMode::Path => {
+                    let font_path = scene
+                        .style
+                        .font
+                        .as_deref()
+                        .filter(|p| !p.is_empty())
+                        .ok_or_else(|| {
+                            "text_mode \"path\" requires style.font or --font".to_string()
+                        })?;
+                    Some(
+                        fs::read(font_path)
+                            .map_err(|e| format!("failed to read font {font_path}: {e}"))?,
+                    )
+                }
+                TextMode::Text => None,
+            };
+
+            let bytes: Vec<u8> = match format {
+                OutputFormat::Svg => {
+                    let svg = match scene.style.text_mode {
+                        TextMode::Path => {
+                            render_svg_with_font(&scene, font_bytes.as_deref())
+                                .map_err(|e| e.to_string())?
+                        }
+                        TextMode::Text => render_svg(&scene).map_err(|e| e.to_string())?,
+                    };
+                    svg.into_bytes()
+                }
+                OutputFormat::Png => render_png(&scene, font_bytes.as_deref())
+                    .map_err(|e| e.to_string())?,
+            };
+            match output {
+                Some(path) => {
+                    if let Some(parent) = path.parent() {
+                        if !parent.as_os_str().is_empty() {
+                            fs::create_dir_all(parent).map_err(|e| {
+                                format!("failed to create directory {}: {e}", parent.display())
+                            })?;
+                        }
+                    }
+                    fs::write(&path, bytes)
+                        .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+                }
+                None => {
+                    let mut stdout = std::io::stdout().lock();
+                    stdout
+                        .write_all(&bytes)
+                        .map_err(|e| format!("failed to write stdout: {e}"))?;
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+fn detect_format(output: Option<&Path>) -> Result<OutputFormat, String> {
+    let Some(path) = output else {
+        return Ok(OutputFormat::Svg);
+    };
+    match path.extension().and_then(|ext| ext.to_str()) {
+        Some(ext) if ext.eq_ignore_ascii_case("svg") => Ok(OutputFormat::Svg),
+        Some(ext) if ext.eq_ignore_ascii_case("png") => Ok(OutputFormat::Png),
+        Some(ext) => Err(format!(
+            "unsupported output extension '.{ext}' for {}; use .svg/.png or pass --format",
+            path.display()
+        )),
+        None => Err(format!(
+            "cannot infer output format from {} (no extension); pass --format svg|png",
+            path.display()
+        )),
+    }
+}
+
+/// Recursively load a JSON spec, resolving `extends` relative to the file that
+/// contains it. `stack` holds canonical paths currently being visited so
+/// self-references and mutual cycles are reported as clear errors.
+fn load_spec_file(path: &Path, stack: &mut Vec<PathBuf>) -> Result<SceneSpec, String> {
+    let canonical =
+        fs::canonicalize(path).map_err(|e| format!("cannot access {}: {e}", path.display()))?;
+
+    if let Some(pos) = stack.iter().position(|p| p == &canonical) {
+        let mut chain: Vec<String> = stack[pos..]
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect();
+        chain.push(canonical.display().to_string());
+        return Err(format!(
+            "circular extends reference detected: {}",
+            chain.join(" -> ")
+        ));
+    }
+
+    let text = fs::read_to_string(&canonical)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let mut spec =
+        SceneSpec::from_json_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+
+    let base_dir = canonical
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    resolve_font_path(&mut spec, &base_dir);
+
+    stack.push(canonical);
+    let result = match spec.extends.clone() {
+        Some(extends) => {
+            let extends_path = resolve_relative(&base_dir, &extends);
+            let parent = load_spec_file(&extends_path, stack)
+                .map_err(|e| format!("failed to load extends {extends:?}: {e}"))?;
+            Ok(parent.merge(&spec))
+        }
+        None => Ok(spec),
+    };
+    stack.pop();
+    result
+}
+
+fn resolve_relative(base_dir: &Path, value: &str) -> PathBuf {
+    let candidate = Path::new(value);
+    if candidate.is_absolute() {
+        candidate.to_path_buf()
+    } else {
+        base_dir.join(candidate)
+    }
+}
+
+/// Resolve a relative `style.font` path against the JSON file that declared
+/// it, before specs are merged across files.
+fn resolve_font_path(spec: &mut SceneSpec, base_dir: &Path) {
+    if let Patch::Set(style) = &mut spec.style {
+        if let Patch::Set(font) = &mut style.font {
+            if !font.is_empty() && Path::new(font.as_str()).is_relative() {
+                *font = base_dir.join(font.as_str()).to_string_lossy().into_owned();
+            }
+        }
+    }
+}

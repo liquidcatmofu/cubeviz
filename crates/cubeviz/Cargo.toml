@@ -1,0 +1,21 @@
+[package]
+name = "cubeviz"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["serde"]
+serde = ["dep:serde", "dep:serde_json"]
+text-path = ["dep:ttf-parser"]
+raster = ["dep:tiny-skia"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+ttf-parser = { version = "0.25", optional = true }
+tiny-skia = { version = "0.11", optional = true }
+
+[[example]]
+name = "bench_raster"
+required-features = ["raster", "text-path"]
