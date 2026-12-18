@@ -41,6 +41,8 @@ pub enum Error {
     /// The CPU rasterizer failed (invalid canvas size, allocation, or PNG
     /// encoding).
     Raster(String),
+    /// Animation configuration or timeline construction was invalid.
+    InvalidAnimation(String),
 }
 
 impl fmt::Display for Error {
@@ -85,6 +87,7 @@ impl fmt::Display for Error {
             ),
             Error::InvalidColor(color) => write!(f, "invalid color: {color:?}"),
             Error::Raster(msg) => write!(f, "rasterization failed: {msg}"),
+            Error::InvalidAnimation(msg) => write!(f, "invalid animation: {msg}"),
         }
     }
 }

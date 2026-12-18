@@ -392,3 +392,234 @@ fn render_png_by_extension_and_format_flag() {
     let svg = fs::read_to_string(&svg_out).unwrap();
     assert_svg_sane(&svg);
 }
+
+#[test]
+fn animate_produces_gif89a_with_expected_dimensions_and_loop() {
+    let dir = TempDir::new("animate-gif");
+    let defaults = dir.write(
+        "defaults.json",
+        r##"{"style":{"width":96,"height":72,"background":"#101010"}}"##,
+    );
+    let scene = dir.write(
+        "scene.json",
+        r##"{"state":{"moves":"R U"}}"##,
+    );
+    let out = dir.path.join("anim.gif");
+
+    let output = cubeviz()
+        .arg("animate")
+        .arg(&scene)
+        .arg("--defaults")
+        .arg(&defaults)
+        .arg("--moves")
+        .arg("U1D3 R2")
+        .arg("--fps")
+        .arg("10")
+        .arg("--move-ms")
+        .arg("80")
+        .arg("--pause-ms")
+        .arg("0")
+        .arg("--start-hold-ms")
+        .arg("0")
+        .arg("--end-hold-ms")
+        .arg("20")
+        .arg("--easing")
+        .arg("linear")
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stdout.is_empty(), "stdout should be empty with -o");
+
+    let bytes = fs::read(&out).unwrap();
+    assert!(bytes.len() > 20, "GIF unexpectedly small");
+    assert_eq!(&bytes[..6], b"GIF89a", "missing GIF89a signature");
+    let width = u16::from_le_bytes(bytes[6..8].try_into().unwrap());
+    let height = u16::from_le_bytes(bytes[8..10].try_into().unwrap());
+    assert_eq!((width, height), (96, 72));
+    assert!(
+        bytes.windows(11).any(|w| w == b"NETSCAPE2.0"),
+        "expected infinite-loop NETSCAPE extension"
+    );
+    assert_eq!(*bytes.last().unwrap(), 0x3B, "missing GIF trailer");
+
+    // Decode every frame to confirm the stream is structurally valid.
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    let mut decoder = options.read_info(std::io::Cursor::new(&bytes)).unwrap();
+    let mut frame_count = 0usize;
+    let mut total_delay_cs = 0u32;
+    while let Some(frame) = decoder.read_next_frame().unwrap() {
+        assert_eq!((frame.width, frame.height), (width, height));
+        total_delay_cs += frame.delay as u32;
+        frame_count += 1;
+    }
+    assert!(
+        frame_count >= 3,
+        "expected multiple animation frames, got {frame_count}"
+    );
+    assert!(
+        total_delay_cs >= 30,
+        "expected combined frame delays to preserve holds, got {total_delay_cs}0ms"
+    );
+}
+
+#[test]
+fn animate_webp_produces_riff_webp_animation_header() {
+    let dir = TempDir::new("animate-webp");
+    let scene = dir.write(
+        "scene.json",
+        r##"{"state":{"moves":"F"},"style":{"width":64,"height":64,"background":"#FFFFFF"}}"##,
+    );
+    let out = dir.path.join("anim.webp");
+
+    let output = cubeviz()
+        .arg("animate")
+        .arg(&scene)
+        .arg("--moves")
+        .arg("R U R' U'")
+        .arg("--fps")
+        .arg("10")
+        .arg("--move-ms")
+        .arg("60")
+        .arg("--pause-ms")
+        .arg("0")
+        .arg("--start-hold-ms")
+        .arg("0")
+        .arg("--end-hold-ms")
+        .arg("20")
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let bytes = fs::read(&out).unwrap();
+    assert!(bytes.len() > 12, "WebP unexpectedly small");
+    assert_eq!(&bytes[..4], b"RIFF");
+    assert_eq!(&bytes[8..12], b"WEBP");
+    // Animated WebP uses the extended VP8X chunk and contains an ANIM chunk.
+    assert_eq!(&bytes[12..16], b"VP8X");
+    assert!(
+        bytes.windows(4).any(|w| w == b"ANIM"),
+        "expected WebP ANIM chunk"
+    );
+}
+
+#[test]
+fn animate_without_input_and_with_transparent_background() {
+    let dir = TempDir::new("animate-no-input");
+    let out = dir.path.join("solved.gif");
+    let output = cubeviz()
+        .arg("animate")
+        .arg("--moves")
+        .arg("R M' x")
+        .arg("--fps")
+        .arg("5")
+        .arg("--move-ms")
+        .arg("50")
+        .arg("--pause-ms")
+        .arg("0")
+        .arg("--start-hold-ms")
+        .arg("0")
+        .arg("--end-hold-ms")
+        .arg("0")
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let bytes = fs::read(&out).unwrap();
+    assert_eq!(&bytes[..6], b"GIF89a");
+    let width = u16::from_le_bytes(bytes[6..8].try_into().unwrap());
+    let height = u16::from_le_bytes(bytes[8..10].try_into().unwrap());
+    assert_eq!((width, height), (400, 400));
+
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    let mut decoder = options.read_info(std::io::Cursor::new(&bytes)).unwrap();
+    let mut frames = 0usize;
+    while decoder.read_next_frame().unwrap().is_some() {
+        frames += 1;
+    }
+    assert!(frames >= 3, "transparent-background GIF should still decode, got {frames}");
+}
+
+#[test]
+fn animate_rejects_invalid_moves_and_unknown_extension() {
+    let dir = TempDir::new("animate-errors");
+    let out = dir.path.join("out.gif");
+    let output = cubeviz()
+        .arg("animate")
+        .arg("--moves")
+        .arg("R Z")
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("move token"), "stderr: {stderr}");
+
+    let bad_ext = dir.path.join("out.bin");
+    let output = cubeviz()
+        .arg("animate")
+        .arg("--moves")
+        .arg("R")
+        .arg("-o")
+        .arg(&bad_ext)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("unsupported animation output extension"), "stderr: {stderr}");
+}
+
+#[test]
+fn animate_reads_animation_section_from_json_and_supports_reverse() {
+    let dir = TempDir::new("animate-json-section");
+    let defaults = dir.write(
+        "defaults.json",
+        r##"{
+            "style": {"width": 64, "height": 64, "background": "#FFFFFF"},
+            "animation": {"fps": 10, "move_ms": 120, "pause_ms": 0, "start_hold_ms": 100, "end_hold_ms": 100}
+        }"##,
+    );
+    let scene = dir.write(
+        "anim.json",
+        r##"{
+            "state": {"moves": "R U"},
+            "animation": {"moves": "R U", "reverse": true, "easing": "linear"}
+        }"##,
+    );
+    let out = dir.path.join("solve.gif");
+
+    let output = cubeviz()
+        .arg("animate")
+        .arg(&scene)
+        .arg("--defaults")
+        .arg(&defaults)
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let bytes = fs::read(&out).unwrap();
+    assert_eq!(&bytes[..6], b"GIF89a");
+}

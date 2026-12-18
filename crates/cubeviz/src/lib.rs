@@ -17,7 +17,12 @@
 //!
 //! Stage 7 adds:
 //! - CPU rasterization (`raster`, requires the `raster` feature)
+//!
+//! Stage 8 adds:
+//! - animation interpolation timeline (`animate`)
+//! - GIF / animated WebP encoding in the CLI frontend
 
+pub mod animate;
 pub mod cube;
 pub mod cubie;
 pub mod draw;
@@ -34,6 +39,9 @@ pub mod scene;
 pub mod spec;
 pub mod svg;
 
+pub use animate::{
+    invert_animation_steps, parse_animation_steps, AnimConfig, AnimStep, AnimationTimeline, Easing,
+};
 pub use cube::{
     row_major_to_solver, row_major_to_solver_face, solver_to_row_major, solver_to_row_major_face,
     CubeState, ROW_MAJOR_TO_SOLVER, SOLVER_TO_ROW_MAJOR,
@@ -57,6 +65,7 @@ pub use svg::{escape_xml, render_svg, render_svg_with_font, write_svg};
 
 #[cfg(feature = "serde")]
 pub use spec::{
-    CameraSpec, CubieSpec, LayerAnglesSpec, LayerTurnSpec, PaletteSpec, Patch, PoseSpec,
-    ResolveOptions, SceneSpec, StateSpec, StickersSpec, StyleSpec, ViewSpec,
+    AnimationSpec, CameraSpec, CubieSpec, LayerAnglesSpec, LayerTurnSpec, PaletteSpec, Patch,
+    PoseSpec, ResolveOptions, ResolvedAnimation, SceneSpec, StateSpec, StickersSpec, StyleSpec,
+    ViewSpec,
 };

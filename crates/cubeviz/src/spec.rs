@@ -11,6 +11,7 @@ use serde::de::{self, SeqAccess, Visitor};
 use serde::ser::SerializeSeq;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::animate::{AnimConfig, Easing};
 use crate::cube::CubeState;
 use crate::cubie::CubieState;
 use crate::error::Error;
@@ -375,6 +376,35 @@ pub struct StyleSpec {
     pub palette: Patch<PaletteSpec>,
 }
 
+/// `animation` object spec for JSON-defined animations.
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnimationSpec {
+    #[serde(default, skip_serializing_if = "Patch::is_missing")]
+    pub moves: Patch<String>,
+    #[serde(default, skip_serializing_if = "Patch::is_missing")]
+    pub reverse: Patch<bool>,
+    #[serde(default, skip_serializing_if = "Patch::is_missing")]
+    pub fps: Patch<u32>,
+    #[serde(default, skip_serializing_if = "Patch::is_missing")]
+    pub move_ms: Patch<u32>,
+    #[serde(default, skip_serializing_if = "Patch::is_missing")]
+    pub pause_ms: Patch<u32>,
+    #[serde(default, skip_serializing_if = "Patch::is_missing")]
+    pub start_hold_ms: Patch<u32>,
+    #[serde(default, skip_serializing_if = "Patch::is_missing")]
+    pub end_hold_ms: Patch<u32>,
+    #[serde(default, skip_serializing_if = "Patch::is_missing")]
+    pub easing: Patch<Easing>,
+}
+
+/// Resolved animation settings extracted from a [`SceneSpec`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedAnimation {
+    pub moves: String,
+    pub config: AnimConfig,
+}
+
 /// JSON scene specification with three-state inheritance fields.
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -393,6 +423,8 @@ pub struct SceneSpec {
     pub style: Patch<StyleSpec>,
     #[serde(default, skip_serializing_if = "Patch::is_missing")]
     pub annotations: Patch<Vec<Annotation>>,
+    #[serde(default, skip_serializing_if = "Patch::is_missing")]
+    pub animation: Patch<AnimationSpec>,
 }
 
 fn merge_patch<T: Clone>(parent: &Patch<T>, child: &Patch<T>) -> Patch<T> {
@@ -525,6 +557,19 @@ pub struct ResolveOptions {
     pub validate_solvable: bool,
 }
 
+fn merge_animation(parent: &AnimationSpec, child: &AnimationSpec) -> AnimationSpec {
+    AnimationSpec {
+        moves: merge_patch(&parent.moves, &child.moves),
+        reverse: merge_patch(&parent.reverse, &child.reverse),
+        fps: merge_patch(&parent.fps, &child.fps),
+        move_ms: merge_patch(&parent.move_ms, &child.move_ms),
+        pause_ms: merge_patch(&parent.pause_ms, &child.pause_ms),
+        start_hold_ms: merge_patch(&parent.start_hold_ms, &child.start_hold_ms),
+        end_hold_ms: merge_patch(&parent.end_hold_ms, &child.end_hold_ms),
+        easing: merge_patch(&parent.easing, &child.easing),
+    }
+}
+
 impl SceneSpec {
     /// Parse a `SceneSpec` from JSON text and check intra-object exclusivity.
     pub fn from_json_str(s: &str) -> Result<SceneSpec, Error> {
@@ -555,7 +600,27 @@ impl SceneSpec {
             view: merge_obj_patch(&self.view, &child.view, merge_view),
             style: merge_obj_patch(&self.style, &child.style, merge_style),
             annotations: merge_patch(&self.annotations, &child.annotations),
+            animation: merge_obj_patch(&self.animation, &child.animation, merge_animation),
         }
+    }
+
+    /// Resolve animation settings (`moves` + `AnimConfig`) on top of built-in defaults.
+    pub fn resolve_animation(&self) -> ResolvedAnimation {
+        let mut moves = String::new();
+        let mut config = AnimConfig::default();
+        if let Patch::Set(anim) = &self.animation {
+            if let Patch::Set(m) = &anim.moves {
+                moves = m.clone();
+            }
+            apply_patch(&mut config.reverse, &anim.reverse);
+            apply_patch(&mut config.fps, &anim.fps);
+            apply_patch(&mut config.move_duration_ms, &anim.move_ms);
+            apply_patch(&mut config.pause_ms, &anim.pause_ms);
+            apply_patch(&mut config.start_hold_ms, &anim.start_hold_ms);
+            apply_patch(&mut config.end_hold_ms, &anim.end_hold_ms);
+            apply_patch(&mut config.easing, &anim.easing);
+        }
+        ResolvedAnimation { moves, config }
     }
 
     /// Resolve this spec on top of the built-in defaults and validate it.

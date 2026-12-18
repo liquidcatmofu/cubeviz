@@ -5,8 +5,12 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use cubeviz::{
-    render_png, render_svg, render_svg_with_font, Patch, ResolveOptions, SceneSpec, TextMode,
+    render_png, render_svg, render_svg_with_font, AnimationTimeline, Easing, Patch, ResolveOptions,
+    SceneSpec, TextMode,
 };
+
+mod animation;
+use animation::{encode_animation, AnimationFormat};
 
 #[derive(Parser, Debug)]
 #[command(name = "cubeviz", version, about = "Render Rubik's cube scenes to SVG or PNG")]
@@ -19,6 +23,28 @@ struct Cli {
 enum OutputFormat {
     Svg,
     Png,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum AnimateFormatArg {
+    Gif,
+    Webp,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum EasingArg {
+    #[value(name = "ease-in-out", alias = "easeinout")]
+    EaseInOut,
+    Linear,
+}
+
+impl From<EasingArg> for Easing {
+    fn from(value: EasingArg) -> Self {
+        match value {
+            EasingArg::EaseInOut => Easing::EaseInOut,
+            EasingArg::Linear => Easing::Linear,
+        }
+    }
 }
 
 #[derive(Subcommand, Debug)]
@@ -42,6 +68,47 @@ enum Commands {
         /// Validate that an explicit state.cubie initial state is physically solvable
         #[arg(long = "validate-solvable")]
         validate_solvable: bool,
+    },
+    /// Animate a scene JSON with a move sequence and write GIF or animated WebP
+    Animate {
+        /// Input scene JSON file (start state); omit to start from defaults/solved
+        input: Option<PathBuf>,
+        /// Move sequence to animate (overrides JSON animation.moves)
+        #[arg(long = "moves", value_name = "MOVES")]
+        moves: Option<String>,
+        /// Play the inverse move sequence (reversed order and opposite turn directions)
+        #[arg(long = "reverse")]
+        reverse: bool,
+        /// Write the animation to this file (.gif or .webp; defaults to gif on stdout)
+        #[arg(short = 'o', long = "output", value_name = "OUTPUT")]
+        output: Option<PathBuf>,
+        /// Output format (auto-detected from -o extension; defaults to gif)
+        #[arg(long = "format", value_enum, value_name = "FORMAT")]
+        format: Option<AnimateFormatArg>,
+        /// Base default JSON files, applied left to right before the input
+        #[arg(long = "defaults", value_name = "FILE")]
+        defaults: Vec<PathBuf>,
+        /// Override the font path from the scene style
+        #[arg(long = "font", value_name = "PATH")]
+        font: Option<PathBuf>,
+        /// Frames per second (default 30)
+        #[arg(long = "fps", value_name = "N")]
+        fps: Option<u32>,
+        /// Duration of a 90-degree move in milliseconds (default 350)
+        #[arg(long = "move-ms", value_name = "MS")]
+        move_ms: Option<u32>,
+        /// Static pause between moves in milliseconds (default 80)
+        #[arg(long = "pause-ms", value_name = "MS")]
+        pause_ms: Option<u32>,
+        /// Static hold before the animation in milliseconds (default 300)
+        #[arg(long = "start-hold-ms", value_name = "MS")]
+        start_hold_ms: Option<u32>,
+        /// Static hold after the animation in milliseconds (default 600)
+        #[arg(long = "end-hold-ms", value_name = "MS")]
+        end_hold_ms: Option<u32>,
+        /// Easing curve (default ease-in-out)
+        #[arg(long = "easing", value_enum, value_name = "EASING")]
+        easing: Option<EasingArg>,
     },
 }
 
@@ -91,23 +158,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 None => detect_format(output.as_deref())?,
             };
 
-            let font_bytes = match scene.style.text_mode {
-                TextMode::Path => {
-                    let font_path = scene
-                        .style
-                        .font
-                        .as_deref()
-                        .filter(|p| !p.is_empty())
-                        .ok_or_else(|| {
-                            "text_mode \"path\" requires style.font or --font".to_string()
-                        })?;
-                    Some(
-                        fs::read(font_path)
-                            .map_err(|e| format!("failed to read font {font_path}: {e}"))?,
-                    )
-                }
-                TextMode::Text => None,
-            };
+            let font_bytes = load_font_bytes(&scene)?;
 
             let bytes: Vec<u8> = match format {
                 OutputFormat::Svg => {
@@ -123,27 +174,149 @@ fn run(cli: Cli) -> Result<(), String> {
                 OutputFormat::Png => render_png(&scene, font_bytes.as_deref())
                     .map_err(|e| e.to_string())?,
             };
-            match output {
-                Some(path) => {
-                    if let Some(parent) = path.parent() {
-                        if !parent.as_os_str().is_empty() {
-                            fs::create_dir_all(parent).map_err(|e| {
-                                format!("failed to create directory {}: {e}", parent.display())
-                            })?;
-                        }
-                    }
-                    fs::write(&path, bytes)
-                        .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
-                }
-                None => {
-                    let mut stdout = std::io::stdout().lock();
-                    stdout
-                        .write_all(&bytes)
-                        .map_err(|e| format!("failed to write stdout: {e}"))?;
+            write_output(output.as_deref(), &bytes)
+        }
+        Commands::Animate {
+            input,
+            moves,
+            reverse,
+            output,
+            format,
+            defaults,
+            font,
+            fps,
+            move_ms,
+            pause_ms,
+            start_hold_ms,
+            end_hold_ms,
+            easing,
+        } => {
+            let mut combined = SceneSpec::default();
+            for default_path in &defaults {
+                let mut stack = Vec::new();
+                let spec = load_spec_file(default_path, &mut stack)
+                    .map_err(|e| format!("{}: {e}", default_path.display()))?;
+                combined = combined.merge(&spec);
+            }
+            let mut stack = Vec::new();
+            let input_spec = match &input {
+                Some(path) => load_spec_file(path, &mut stack)
+                    .map_err(|e| format!("{}: {e}", path.display()))?,
+                None => SceneSpec::default(),
+            };
+            combined = combined.merge(&input_spec);
+
+            let mut scene = combined
+                .resolve_with_options(ResolveOptions {
+                    validate_solvable: false,
+                })
+                .map_err(|e| match &input {
+                    Some(path) => format!("{}: {e}", path.display()),
+                    None => e.to_string(),
+                })?;
+            if let Some(font_path) = font {
+                scene.style.font = Some(font_path.to_string_lossy().into_owned());
+            }
+
+            let format = match format {
+                Some(AnimateFormatArg::Gif) => AnimationFormat::Gif,
+                Some(AnimateFormatArg::Webp) => AnimationFormat::Webp,
+                None => detect_animation_format(output.as_deref())?,
+            };
+
+            let font_bytes = load_font_bytes(&scene)?;
+
+            let mut resolved_anim = combined.resolve_animation();
+            if let Some(m) = moves {
+                resolved_anim.moves = m;
+            }
+            if reverse {
+                resolved_anim.config.reverse = true;
+            }
+            if let Some(v) = fps {
+                resolved_anim.config.fps = v;
+            }
+            if let Some(v) = move_ms {
+                resolved_anim.config.move_duration_ms = v;
+            }
+            if let Some(v) = pause_ms {
+                resolved_anim.config.pause_ms = v;
+            }
+            if let Some(v) = start_hold_ms {
+                resolved_anim.config.start_hold_ms = v;
+            }
+            if let Some(v) = end_hold_ms {
+                resolved_anim.config.end_hold_ms = v;
+            }
+            if let Some(e) = easing {
+                resolved_anim.config.easing = Easing::from(e);
+            }
+
+            let timeline =
+                AnimationTimeline::new(scene, &resolved_anim.moves, resolved_anim.config)
+                    .map_err(|e| e.to_string())?;
+            let bytes = encode_animation(&timeline, font_bytes.as_deref(), format)?;
+            write_output(output.as_deref(), &bytes)
+        }
+    }
+}
+
+fn load_font_bytes(scene: &cubeviz::Scene) -> Result<Option<Vec<u8>>, String> {
+    match scene.style.text_mode {
+        TextMode::Path => {
+            let font_path = scene
+                .style
+                .font
+                .as_deref()
+                .filter(|p| !p.is_empty())
+                .ok_or_else(|| "text_mode \"path\" requires style.font or --font".to_string())?;
+            Ok(Some(
+                fs::read(font_path)
+                    .map_err(|e| format!("failed to read font {font_path}: {e}"))?,
+            ))
+        }
+        TextMode::Text => Ok(None),
+    }
+}
+
+fn write_output(output: Option<&Path>, bytes: &[u8]) -> Result<(), String> {
+    match output {
+        Some(path) => {
+            if let Some(parent) = path.parent() {
+                if !parent.as_os_str().is_empty() {
+                    fs::create_dir_all(parent).map_err(|e| {
+                        format!("failed to create directory {}: {e}", parent.display())
+                    })?;
                 }
             }
-            Ok(())
+            fs::write(path, bytes)
+                .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
         }
+        None => {
+            let mut stdout = std::io::stdout().lock();
+            stdout
+                .write_all(bytes)
+                .map_err(|e| format!("failed to write stdout: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+fn detect_animation_format(output: Option<&Path>) -> Result<AnimationFormat, String> {
+    let Some(path) = output else {
+        return Ok(AnimationFormat::Gif);
+    };
+    match path.extension().and_then(|ext| ext.to_str()) {
+        Some(ext) if ext.eq_ignore_ascii_case("gif") => Ok(AnimationFormat::Gif),
+        Some(ext) if ext.eq_ignore_ascii_case("webp") => Ok(AnimationFormat::Webp),
+        Some(ext) => Err(format!(
+            "unsupported animation output extension '.{ext}' for {}; use .gif/.webp or pass --format",
+            path.display()
+        )),
+        None => Err(format!(
+            "cannot infer animation format from {} (no extension); pass --format gif|webp",
+            path.display()
+        )),
     }
 }
 
@@ -164,6 +337,7 @@ fn detect_format(output: Option<&Path>) -> Result<OutputFormat, String> {
         )),
     }
 }
+
 
 /// Recursively load a JSON spec, resolving `extends` relative to the file that
 /// contains it. `stack` holds canonical paths currently being visited so

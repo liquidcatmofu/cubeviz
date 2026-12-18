@@ -1005,40 +1005,89 @@ fn path_points(path: &[PathSegment]) -> Vec<Point2> {
 }
 
 fn fit_items(
+    scene: &Scene,
     items: &[RawItem],
     overlays: &[RawOverlayPrimitive],
     width: f64,
     height: f64,
     min_pad: f64,
 ) -> FitTransform {
-    let mut all_points: Vec<Point2> = Vec::new();
-    for item in items {
-        match item {
-            RawItem::Body { points } => all_points.extend_from_slice(points),
-            RawItem::Sticker(st) => {
-                all_points.extend(path_points(&st.path));
-                all_points.push(st.center);
-            }
-        }
-    }
-    for overlay in overlays {
-        match overlay {
-            RawOverlayPrimitive::Line { points, .. } | RawOverlayPrimitive::Head { points, .. } => {
-                all_points.extend_from_slice(points);
-            }
-            RawOverlayPrimitive::Badge { center, radius, .. } => {
-                all_points.push(Point2::new(center.x - *radius, center.y - *radius));
-                all_points.push(Point2::new(center.x + *radius, center.y + *radius));
-            }
-        }
-    }
+    let bounds = match scene.view.mode {
+        ViewMode::ThreeD => {
+            // Rotation-invariant bounding sphere of the 3x3x3 cube (half-diagonal = sqrt(3 * 1.5^2) ≈ 2.598)
+            // so the cube never shifts or "breathes" during partial rotations or pose changes.
+            const CUBE_BOUNDING_RADIUS: f64 = 2.60;
+            let mut half_extent = match scene.view.projection {
+                Projection::Orthographic => CUBE_BOUNDING_RADIUS,
+                Projection::Perspective => {
+                    let fov_rad = scene.view.camera.fov_deg.to_radians();
+                    let focal = 1.0 / (fov_rad * 0.5).tan();
+                    let d = scene.view.camera.distance;
+                    if d > CUBE_BOUNDING_RADIUS + 1e-6 {
+                        focal * CUBE_BOUNDING_RADIUS / (d * d - CUBE_BOUNDING_RADIUS * CUBE_BOUNDING_RADIUS).sqrt()
+                    } else {
+                        // Camera is inside or on the bounding sphere; fall back to actual projected points.
+                        0.0
+                    }
+                }
+            };
 
-    let Some(bounds) = RawRect::from_points(&all_points) else {
-        return FitTransform {
-            scale: 1.0,
-            tx: width * 0.5,
-            ty: height * 0.5,
-        };
+            if half_extent > 0.0 && half_extent.is_finite() {
+                // Expand symmetrically if overlays (e.g. face arrow badges) extend beyond the sphere.
+                for overlay in overlays {
+                    match overlay {
+                        RawOverlayPrimitive::Line { points, .. }
+                        | RawOverlayPrimitive::Head { points, .. } => {
+                            for p in points {
+                                if p.x.is_finite() && p.y.is_finite() {
+                                    half_extent = half_extent.max(p.x.abs()).max(p.y.abs());
+                                }
+                            }
+                        }
+                        RawOverlayPrimitive::Badge { center, radius, .. } => {
+                            if center.x.is_finite() && center.y.is_finite() && radius.is_finite() {
+                                half_extent = half_extent
+                                    .max(center.x.abs() + *radius)
+                                    .max(center.y.abs() + *radius);
+                            }
+                        }
+                    }
+                }
+                RawRect {
+                    min_x: -half_extent,
+                    min_y: -half_extent,
+                    max_x: half_extent,
+                    max_y: half_extent,
+                }
+            } else {
+                let mut all_points: Vec<Point2> = Vec::new();
+                collect_all_points(items, overlays, &mut all_points);
+                match RawRect::from_points(&all_points) {
+                    Some(b) => b,
+                    None => {
+                        return FitTransform {
+                            scale: 1.0,
+                            tx: width * 0.5,
+                            ty: height * 0.5,
+                        };
+                    }
+                }
+            }
+        }
+        ViewMode::Net2D => {
+            let mut all_points: Vec<Point2> = Vec::new();
+            collect_all_points(items, overlays, &mut all_points);
+            match RawRect::from_points(&all_points) {
+                Some(b) => b,
+                None => {
+                    return FitTransform {
+                        scale: 1.0,
+                        tx: width * 0.5,
+                        ty: height * 0.5,
+                    };
+                }
+            }
+        }
     };
 
     let pad = (0.05 * width.min(height)).max(min_pad);
@@ -1068,6 +1117,33 @@ fn fit_items(
         scale,
         tx: if tx.is_finite() { tx } else { 0.0 },
         ty: if ty.is_finite() { ty } else { 0.0 },
+    }
+}
+
+fn collect_all_points(
+    items: &[RawItem],
+    overlays: &[RawOverlayPrimitive],
+    all_points: &mut Vec<Point2>,
+) {
+    for item in items {
+        match item {
+            RawItem::Body { points } => all_points.extend_from_slice(points),
+            RawItem::Sticker(st) => {
+                all_points.extend(path_points(&st.path));
+                all_points.push(st.center);
+            }
+        }
+    }
+    for overlay in overlays {
+        match overlay {
+            RawOverlayPrimitive::Line { points, .. } | RawOverlayPrimitive::Head { points, .. } => {
+                all_points.extend_from_slice(points);
+            }
+            RawOverlayPrimitive::Badge { center, radius, .. } => {
+                all_points.push(Point2::new(center.x - *radius, center.y - *radius));
+                all_points.push(Point2::new(center.x + *radius, center.y + *radius));
+            }
+        }
     }
 }
 
@@ -1103,7 +1179,7 @@ fn finish_draw_list(
     let body_stroke_width = (style.stroke_width * 0.25).max(0.5);
     let outline_width = style.stroke_width * 0.5;
     let highlight_width = (style.stroke_width * 1.5).max(1.0);
-    let fit = fit_items(items, overlays, style.width, style.height, highlight_width);
+    let fit = fit_items(scene, items, overlays, style.width, style.height, highlight_width);
     let mut draw = DrawList::new(style.width, style.height, style.background.clone());
 
     for item in items {
