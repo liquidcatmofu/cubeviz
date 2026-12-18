@@ -27,10 +27,32 @@ fn convert_path_mode(_draw: &mut DrawList, _font_bytes: Option<&[u8]>) -> Result
 
 #[cfg(feature = "text-path")]
 fn convert_path_mode(draw: &mut DrawList, font_bytes: Option<&[u8]>) -> Result<(), Error> {
-    use crate::draw::{DrawCommand, FillRule};
-
     let bytes = font_bytes.ok_or(Error::MissingFont)?;
     let outline_font = OutlineFont::parse(bytes)?;
+    convert_draw_list_with_outline_font(draw, &outline_font)
+}
+
+/// Convert `DrawCommand::Text` entries in `draw` using a pre-parsed [`OutlineFont`]
+/// when `scene.style.text_mode == TextMode::Path`, avoiding per-frame font re-parsing.
+#[cfg(feature = "text-path")]
+pub fn convert_text_commands_with_outline_font(
+    draw: &mut DrawList,
+    scene: &Scene,
+    outline_font: Option<&OutlineFont<'_>>,
+) -> Result<(), Error> {
+    if scene.style.text_mode != TextMode::Path {
+        return Ok(());
+    }
+    let font = outline_font.ok_or(Error::MissingFont)?;
+    convert_draw_list_with_outline_font(draw, font)
+}
+
+#[cfg(feature = "text-path")]
+fn convert_draw_list_with_outline_font(
+    draw: &mut DrawList,
+    outline_font: &OutlineFont<'_>,
+) -> Result<(), Error> {
+    use crate::draw::{DrawCommand, FillRule};
 
     let mut commands = Vec::with_capacity(draw.commands.len());
     for command in draw.commands.drain(..) {

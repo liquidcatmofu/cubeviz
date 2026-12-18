@@ -183,10 +183,18 @@ fn canvas_size(draw_list: &DrawList) -> Result<(u32, u32), Error> {
         }
         Ok(rounded as u32)
     };
-    Ok((
-        convert(draw_list.width, "width")?,
-        convert(draw_list.height, "height")?,
-    ))
+    let w = convert(draw_list.width, "width")?;
+    let h = convert(draw_list.height, "height")?;
+    if (w as usize)
+        .checked_mul(h as usize)
+        .and_then(|px| px.checked_mul(4))
+        .is_none()
+    {
+        return Err(Error::Raster(format!(
+            "canvas dimensions {w}x{h} overflow buffer size"
+        )));
+    }
+    Ok((w, h))
 }
 
 /// Parse `"transparent"`, `#RGB`, `#RRGGBB`, or `#RRGGBBAA` into a

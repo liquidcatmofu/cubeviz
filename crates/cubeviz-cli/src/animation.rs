@@ -1,7 +1,8 @@
 //! Animation encoders for the CLI frontend: GIF89a (pure Rust) and animated WebP.
 
 use cubeviz::{
-    build_draw_list_with_font, AnimationTimeline, Rasterizer, RgbaFrame, Scene, ViewMode,
+    build_draw_list_with_outline_font, AnimationTimeline, OutlineFont, Rasterizer, RgbaFrame,
+    Scene, ViewMode,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,10 +90,10 @@ fn render_scene(
     scene: &Scene,
     rasterizer: &mut Rasterizer,
     frame: &mut RgbaFrame,
-    font_bytes: Option<&[u8]>,
+    outline_font: Option<&OutlineFont<'_>>,
 ) -> Result<(), String> {
     let draw_list =
-        build_draw_list_with_font(scene, font_bytes).map_err(|e| e.to_string())?;
+        build_draw_list_with_outline_font(scene, outline_font).map_err(|e| e.to_string())?;
     rasterizer
         .rasterize_into(&draw_list, frame)
         .map_err(|e| e.to_string())
@@ -120,6 +121,10 @@ pub fn encode_gif(
     let (width, height) = checked_canvas_dims(timeline.base_scene(), u16::MAX as u32, "GIF")?;
     let (gw, gh) = (width as u16, height as u16);
     let fps = timeline.fps();
+    let parsed_font = font_bytes
+        .map(OutlineFont::parse)
+        .transpose()
+        .map_err(|e| e.to_string())?;
 
     let mut rasterizer = Rasterizer::new();
     let mut frame = RgbaFrame::new(0, 0);
@@ -134,7 +139,7 @@ pub fn encode_gif(
             .map_err(|e| format!("GIF repeat configuration failed: {e}"))?;
 
         for (run_idx, (scene, _start, end)) in RunIter::new(timeline).enumerate() {
-            render_scene(&scene, &mut rasterizer, &mut frame, font_bytes)?;
+            render_scene(&scene, &mut rasterizer, &mut frame, parsed_font.as_ref())?;
             let target_cs = frame_centiseconds(end, fps);
             let mut remaining_cs = target_cs.saturating_sub(written_cs).max(1);
             written_cs += remaining_cs;
@@ -171,6 +176,10 @@ pub fn encode_webp(
     // WebP canvas limit is 16383x16383.
     let (width, height) = checked_canvas_dims(timeline.base_scene(), 16383, "WebP")?;
     let fps = timeline.fps();
+    let parsed_font = font_bytes
+        .map(OutlineFont::parse)
+        .transpose()
+        .map_err(|e| e.to_string())?;
 
     let mut rasterizer = Rasterizer::new();
     let mut frame = RgbaFrame::new(0, 0);
@@ -179,7 +188,7 @@ pub fn encode_webp(
 
     let mut prev_ts: i64 = -1;
     for (run_idx, (scene, start, _end)) in RunIter::new(timeline).enumerate() {
-        render_scene(&scene, &mut rasterizer, &mut frame, font_bytes)?;
+        render_scene(&scene, &mut rasterizer, &mut frame, parsed_font.as_ref())?;
         let mut ts = frame_milliseconds(start, fps) as i64;
         if ts <= prev_ts {
             ts = prev_ts + 1;

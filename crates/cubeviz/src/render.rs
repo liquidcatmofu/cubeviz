@@ -88,6 +88,12 @@ fn sticker_color(sticker: Sticker, palette: &Palette) -> Option<String> {
 
 fn parse_hex_color(s: &str) -> Option<(u8, u8, u8)> {
     let s = s.trim();
+    if s.eq_ignore_ascii_case("white") {
+        return Some((255, 255, 255));
+    }
+    if s.eq_ignore_ascii_case("black") {
+        return Some((0, 0, 0));
+    }
     let hex = s.strip_prefix('#')?;
     if !hex.is_ascii() {
         return None;
@@ -99,7 +105,7 @@ fn parse_hex_color(s: &str) -> Option<(u8, u8, u8)> {
             let b = u8::from_str_radix(&hex[2..3], 16).ok()? * 17;
             Some((r, g, b))
         }
-        6 => {
+        6 | 8 => {
             let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
             let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
             let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
@@ -1358,6 +1364,23 @@ pub fn build_draw_list_with_font(
     };
     let mut draw = finish_draw_list(scene, &items, &overlays);
     crate::font::convert_text_commands(&mut draw, scene, font_bytes)?;
+    Ok(draw)
+}
+
+/// Build the backend-neutral 2D draw list using a pre-parsed [`OutlineFont`]
+/// to avoid re-parsing font bytes across frames in animations or real-time rendering.
+#[cfg(feature = "text-path")]
+pub fn build_draw_list_with_outline_font(
+    scene: &Scene,
+    outline_font: Option<&crate::font::OutlineFont<'_>>,
+) -> Result<DrawList, Error> {
+    scene.validate()?;
+    let (items, overlays) = match scene.view.mode {
+        ViewMode::ThreeD => build_3d_items(scene)?,
+        ViewMode::Net2D => build_net_items(scene),
+    };
+    let mut draw = finish_draw_list(scene, &items, &overlays);
+    crate::font::convert_text_commands_with_outline_font(&mut draw, scene, outline_font)?;
     Ok(draw)
 }
 

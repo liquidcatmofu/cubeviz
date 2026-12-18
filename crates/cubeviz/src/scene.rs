@@ -117,8 +117,8 @@ impl Pose {
             }
             Pose::Quat(q) => {
                 if q.iter().all(|v| v.is_finite()) {
-                    let norm_sq = q.iter().map(|v| v * v).sum::<f64>();
-                    if norm_sq > 0.0 {
+                    let max_abs = q.iter().map(|v| v.abs()).fold(0.0_f64, f64::max);
+                    if max_abs > 0.0 {
                         Ok(())
                     } else {
                         Err(Error::InvalidPose("zero quaternion".into()))

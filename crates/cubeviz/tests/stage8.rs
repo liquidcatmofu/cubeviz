@@ -361,3 +361,12 @@ fn json_animation_spec_merges_and_resolves() {
     // `null` cleared parent's `reverse: true` back to default `false`.
     assert!(!resolved.config.reverse);
 }
+
+#[test]
+fn cumulative_phase_timing_prevents_rounding_drift() {
+    // 30 fps, start=300ms, 4 quarter moves=4*350ms, 3 pauses=3*80ms, end=600ms
+    // Total = 2540ms -> round(2540 * 30 / 1000) = 76 frames (within 0.5 frame of exact).
+    let timeline =
+        AnimationTimeline::new(Scene::default(), "R U R' U'", AnimConfig::default()).unwrap();
+    assert_eq!(timeline.total_frames(), 76);
+}

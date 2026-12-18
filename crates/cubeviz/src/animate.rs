@@ -217,12 +217,20 @@ impl AnimationTimeline {
             parsed = invert_animation_steps(&parsed);
         }
         let fps = config.fps;
-        let start_frames = frames_for_ms(config.start_hold_ms, fps);
-
         let mut steps = Vec::with_capacity(parsed.len());
         let mut state = base_scene.state;
         let count = parsed.len();
-        let mut cursor = start_frames;
+        let mut acc_ms: u64 = 0;
+        let mut cursor_frame: usize = 0;
+
+        let start_frames = advance_phase_frames(
+            &mut acc_ms,
+            &mut cursor_frame,
+            config.start_hold_ms,
+            fps,
+            0,
+        );
+
         for (i, step) in parsed.into_iter().enumerate() {
             let state_before = state;
             let mut state_after = state;
@@ -241,9 +249,11 @@ impl AnimationTimeline {
             } else {
                 config.move_duration_ms
             };
-            let move_frames = frames_for_ms(duration_ms, fps).max(1);
+            let start_frame = cursor_frame;
+            let move_frames =
+                advance_phase_frames(&mut acc_ms, &mut cursor_frame, duration_ms, fps, 1);
             let pause_frames = if i + 1 < count {
-                frames_for_ms(config.pause_ms, fps)
+                advance_phase_frames(&mut acc_ms, &mut cursor_frame, config.pause_ms, fps, 0)
             } else {
                 0
             };
@@ -251,16 +261,21 @@ impl AnimationTimeline {
                 step,
                 state_before,
                 state_after,
-                start_frame: cursor,
+                start_frame,
                 move_frames,
                 pause_frames,
             });
-            cursor += move_frames + pause_frames;
             state = state_after;
         }
 
-        let end_frames = frames_for_ms(config.end_hold_ms, fps);
-        let mut total_frames = cursor + end_frames;
+        let end_frames = advance_phase_frames(
+            &mut acc_ms,
+            &mut cursor_frame,
+            config.end_hold_ms,
+            fps,
+            0,
+        );
+        let mut total_frames = cursor_frame;
         if total_frames == 0 {
             total_frames = 1;
         }
@@ -360,11 +375,23 @@ impl AnimationTimeline {
     }
 }
 
-fn frames_for_ms(ms: u32, fps: u32) -> usize {
-    if ms == 0 {
-        return 0;
+/// Advance the cumulative millisecond clock and compute the frame count for
+/// this phase from `round(acc_ms * fps / 1000) - cursor_frame`, carrying
+/// fractional-frame remainders across phases so total duration does not drift.
+fn advance_phase_frames(
+    acc_ms: &mut u64,
+    cursor_frame: &mut usize,
+    duration_ms: u32,
+    fps: u32,
+    min_frames: usize,
+) -> usize {
+    if duration_ms == 0 {
+        *cursor_frame += min_frames;
+        return min_frames;
     }
-    let scaled = ms as u64 * fps as u64;
-    let frames = (scaled + 999) / 1000;
-    frames.max(1) as usize
+    *acc_ms = acc_ms.saturating_add(duration_ms as u64);
+    let target_frame = ((*acc_ms * fps as u64 + 500) / 1000) as usize;
+    let frames = target_frame.saturating_sub(*cursor_frame).max(min_frames);
+    *cursor_frame += frames;
+    frames
 }

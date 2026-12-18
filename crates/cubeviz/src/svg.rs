@@ -110,11 +110,12 @@ pub fn write_svg(draw_list: &DrawList, out: &mut impl std::fmt::Write) -> std::f
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">"
     )?;
 
-    if !draw_list.background.is_empty() && draw_list.background != "transparent" {
+    let bg = draw_list.background.trim();
+    if !bg.is_empty() && !bg.eq_ignore_ascii_case("transparent") {
         writeln!(
             out,
             "  <rect x=\"0\" y=\"0\" width=\"{width}\" height=\"{height}\" fill=\"{}\"/>",
-            escape_xml(&draw_list.background)
+            escape_xml(bg)
         )?;
     }
 

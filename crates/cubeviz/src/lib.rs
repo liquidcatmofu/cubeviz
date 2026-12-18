@@ -50,9 +50,13 @@ pub use cubie::CubieState;
 pub use draw::{DrawCommand, DrawList, FillRule, Path, PathSegment, Point2, TextAnchor};
 pub use error::Error;
 pub use face::{Color, Face, Sticker};
+#[cfg(feature = "text-path")]
+pub use font::OutlineFont;
 pub use math::{pose_to_matrix, CameraBasis, Mat3, Vec3};
 pub use moves::{parse_move_token, LayerMask, MoveOp};
 pub use render::{build_draw_list, build_draw_list_with_font};
+#[cfg(feature = "text-path")]
+pub use render::build_draw_list_with_outline_font;
 #[cfg(feature = "raster")]
 pub use raster::{
     rasterize_draw_list, render_png, render_rgba, Rasterizer, RgbaFrame,

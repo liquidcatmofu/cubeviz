@@ -201,6 +201,19 @@ fn exclusive_pose_groups_replace_and_reject_mixing() {
     )
     .unwrap_err();
     assert!(matches!(err2, Error::InvalidSpec(_)), "got {err2:?}");
+
+    // Clear (`null`) alongside a `Set` in the same exclusive group is allowed.
+    let clear_and_set = SceneSpec::from_json_str(
+        r####"{
+            "state": {"cubie": null, "stickers": "wwwwwwwwwyyyyyyyyygggggggggrrrrrrrrrbbbbbbbbbooooooooo"},
+            "pose": {"quat": null, "euler_deg": [10.0, 20.0, 30.0]}
+        }"####,
+    )
+    .unwrap()
+    .resolve()
+    .unwrap();
+    assert_eq!(clear_and_set.state, CubeState::solved());
+    assert_eq!(clear_and_set.pose, Pose::EulerDeg([10.0, 20.0, 30.0]));
 }
 
 #[test]

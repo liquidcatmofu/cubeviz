@@ -233,7 +233,7 @@ pub struct StateSpec {
 
 impl StateSpec {
     fn check_exclusive(&self) -> Result<(), Error> {
-        if !self.cubie.is_missing() && !self.stickers.is_missing() {
+        if self.cubie.is_set() && self.stickers.is_set() {
             return Err(Error::InvalidSpec(
                 "state.cubie and state.stickers are mutually exclusive in the same JSON object"
                     .into(),
@@ -286,9 +286,9 @@ pub struct PoseSpec {
 
 impl PoseSpec {
     fn check_exclusive(&self) -> Result<(), Error> {
-        let up_front = !self.up.is_missing() || !self.front.is_missing();
-        let quat = !self.quat.is_missing();
-        let euler = !self.euler_deg.is_missing();
+        let up_front = self.up.is_set() || self.front.is_set();
+        let quat = self.quat.is_set();
+        let euler = self.euler_deg.is_set();
         let groups = up_front as u8 + quat as u8 + euler as u8;
         if groups > 1 {
             return Err(Error::InvalidSpec(
