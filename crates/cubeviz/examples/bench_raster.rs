@@ -19,12 +19,63 @@ use cubeviz::{
 const WARMUP_FRAMES: usize = 100;
 const MEASURED_FRAMES: usize = 1000;
 
-fn find_ttf() -> Option<Vec<u8>> {
-    fn walk(dir: &Path, depth: u32) -> Option<PathBuf> {
+fn find_ttf() -> Option<(PathBuf, Vec<u8>)> {
+    if let Ok(custom) = std::env::var("CUBEVIZ_BENCH_FONT") {
+        let path = PathBuf::from(custom);
+        if let Ok(bytes) = fs::read(&path) {
+            if OutlineFont::parse(&bytes).is_ok() {
+                return Some((path, bytes));
+            }
+        }
+    }
+
+    // Prefer well-known Latin TrueType fonts so symbol-only fonts (e.g. wingding.ttf) are skipped.
+    let mut preferred = Vec::new();
+    if cfg!(windows) {
+        let windir = std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        let fonts_dir = windir.join("Fonts");
+        for name in [
+            "arial.ttf",
+            "segoeui.ttf",
+            "consola.ttf",
+            "calibri.ttf",
+            "tahoma.ttf",
+        ] {
+            preferred.push(fonts_dir.join(name));
+        }
+    } else if cfg!(target_os = "macos") {
+        for path in [
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+            "/System/Library/Fonts/Supplemental/Courier New.ttf",
+            "/Library/Fonts/Arial.ttf",
+        ] {
+            preferred.push(PathBuf::from(path));
+        }
+    } else {
+        for path in [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        ] {
+            preferred.push(PathBuf::from(path));
+        }
+    }
+    for path in preferred {
+        if let Ok(bytes) = fs::read(&path) {
+            if OutlineFont::parse(&bytes).is_ok() {
+                return Some((path, bytes));
+            }
+        }
+    }
+
+    fn walk(dir: &Path, depth: u32) -> Option<(PathBuf, Vec<u8>)> {
         if depth == 0 {
             return None;
         }
         let mut subdirs = Vec::new();
+        let mut files = Vec::new();
         let entries = fs::read_dir(dir).ok()?;
         for entry in entries.flatten() {
             let path = entry.path();
@@ -36,7 +87,15 @@ fn find_ttf() -> Option<Vec<u8>> {
                 .map(|ext| ext.eq_ignore_ascii_case("ttf"))
                 .unwrap_or(false)
             {
-                return Some(path);
+                files.push(path);
+            }
+        }
+        files.sort();
+        for path in files {
+            if let Ok(bytes) = fs::read(&path) {
+                if OutlineFont::parse(&bytes).is_ok() {
+                    return Some((path, bytes));
+                }
             }
         }
         subdirs.sort();
@@ -47,11 +106,32 @@ fn find_ttf() -> Option<Vec<u8>> {
         }
         None
     }
-    for root in ["/usr/share/fonts", "/usr/local/share/fonts"] {
-        if let Some(path) = walk(Path::new(root), 6) {
-            if let Ok(bytes) = fs::read(path) {
-                return Some(bytes);
-            }
+
+    let mut roots = Vec::new();
+    if cfg!(windows) {
+        let windir = std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        roots.push(windir.join("Fonts"));
+        if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+            roots.push(
+                PathBuf::from(local_app_data)
+                    .join("Microsoft")
+                    .join("Windows")
+                    .join("Fonts"),
+            );
+        }
+    } else if cfg!(target_os = "macos") {
+        roots.push(PathBuf::from("/System/Library/Fonts"));
+        roots.push(PathBuf::from("/Library/Fonts"));
+    } else {
+        roots.push(PathBuf::from("/usr/share/fonts"));
+        roots.push(PathBuf::from("/usr/local/share/fonts"));
+    }
+
+    for root in roots {
+        if let Some(found) = walk(&root, 6) {
+            return Some(found);
         }
     }
     None
@@ -181,11 +261,17 @@ fn cpu_model() -> String {
             }
         }
     }
+    if let Ok(id) = std::env::var("PROCESSOR_IDENTIFIER") {
+        if !id.trim().is_empty() {
+            return id.trim().to_string();
+        }
+    }
     "unknown".to_string()
 }
 
 fn main() {
-    let font_bytes = find_ttf();
+    let font_found = find_ttf();
+    let font_bytes = font_found.as_ref().map(|(_, bytes)| bytes.as_slice());
     println!("cubeviz stage-7 CPU raster benchmark (design.md §7)");
     println!(
         "Warmup: {WARMUP_FRAMES} frames, measured: {MEASURED_FRAMES} frames, anti-alias: ON"
@@ -195,10 +281,10 @@ fn main() {
     );
     println!(
         "Scene: scramble R U R' U', partial U1D3 turn advanced every frame, face arrow{}",
-        if font_bytes.is_some() {
-            " (+ sticker/arrow labels with text_mode=path)"
+        if let Some((path, _)) = &font_found {
+            format!(" (+ sticker/arrow labels with text_mode=path, font: {})", path.display())
         } else {
-            " (no labels)"
+            " (no labels)".to_string()
         }
     );
     println!(
@@ -209,6 +295,10 @@ fn main() {
     );
     println!();
 
+    if font_bytes.is_none() {
+        println!("[skip] no system .ttf font found (set CUBEVIZ_BENCH_FONT to specify one); label cases skipped");
+    }
+
     let mut results = Vec::new();
     for (w, h) in [(512u32, 512u32), (800u32, 800u32)] {
         results.push(run_case(
@@ -218,7 +308,7 @@ fn main() {
             false,
             None,
         ));
-        if let Some(font) = font_bytes.as_deref() {
+        if let Some(font) = font_bytes {
             results.push(run_case(
                 &format!("{w}x{h} labels (reused OutlineFont)"),
                 w,
@@ -226,8 +316,6 @@ fn main() {
                 true,
                 Some(font),
             ));
-        } else {
-            println!("[skip] no .ttf font found under /usr/share/fonts; label cases skipped");
         }
     }
 

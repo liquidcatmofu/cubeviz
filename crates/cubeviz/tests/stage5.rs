@@ -262,6 +262,39 @@ fn text_mode_path_without_font_is_an_error() {
 
 #[cfg(feature = "text-path")]
 fn find_ttf() -> Option<Vec<u8>> {
+    let preferred: Vec<PathBuf> = if cfg!(windows) {
+        let fonts = std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+            .join("Fonts");
+        ["arial.ttf", "segoeui.ttf", "consola.ttf", "calibri.ttf"]
+            .into_iter()
+            .map(|n| fonts.join(n))
+            .collect()
+    } else if cfg!(target_os = "macos") {
+        [
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+            "/Library/Fonts/Arial.ttf",
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect()
+    } else {
+        [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect()
+    };
+    for path in preferred {
+        if let Ok(bytes) = fs::read(&path) {
+            return Some(bytes);
+        }
+    }
+
     fn walk(dir: &Path, depth: u32) -> Option<PathBuf> {
         if depth == 0 {
             return None;
@@ -290,8 +323,24 @@ fn find_ttf() -> Option<Vec<u8>> {
         None
     }
 
-    for root in ["/usr/share/fonts", "/usr/local/share/fonts"] {
-        if let Some(path) = walk(Path::new(root), 6) {
+    let roots: Vec<PathBuf> = if cfg!(windows) {
+        vec![std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+            .join("Fonts")]
+    } else if cfg!(target_os = "macos") {
+        vec![
+            PathBuf::from("/System/Library/Fonts"),
+            PathBuf::from("/Library/Fonts"),
+        ]
+    } else {
+        vec![
+            PathBuf::from("/usr/share/fonts"),
+            PathBuf::from("/usr/local/share/fonts"),
+        ]
+    };
+    for root in roots {
+        if let Some(path) = walk(&root, 6) {
             if let Ok(bytes) = fs::read(path) {
                 return Some(bytes);
             }
@@ -304,7 +353,7 @@ fn find_ttf() -> Option<Vec<u8>> {
 #[test]
 fn text_mode_path_outlines_font_glyphs() {
     let Some(font_bytes) = find_ttf() else {
-        eprintln!("no .ttf font found under /usr/share/fonts; skipping outline test");
+        eprintln!("no system .ttf font found; skipping outline test");
         return;
     };
 
@@ -354,11 +403,11 @@ fn text_mode_path_outlines_font_glyphs() {
     );
     assert_eq!(svg.matches("<text").count(), 0);
 
-    // Missing glyph is an explicit error.
+    // Missing glyph is an explicit error (use a Supplementary Private Use Area codepoint).
     scene.annotations = vec![Annotation::Label {
         face: Face::U,
         index: 4,
-        text: "\u{1F600}".to_string(),
+        text: "\u{10FFFD}".to_string(),
     }];
     let err = build_draw_list_with_font(&scene, Some(&font_bytes)).unwrap_err();
     assert!(matches!(err, Error::MissingGlyph(_)), "got {err:?}");

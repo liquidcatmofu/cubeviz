@@ -261,6 +261,39 @@ fn path_text_mode_without_font_is_an_error() {
 }
 
 fn find_ttf() -> Option<PathBuf> {
+    let preferred: Vec<PathBuf> = if cfg!(windows) {
+        let fonts = std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+            .join("Fonts");
+        ["arial.ttf", "segoeui.ttf", "consola.ttf", "calibri.ttf"]
+            .into_iter()
+            .map(|n| fonts.join(n))
+            .collect()
+    } else if cfg!(target_os = "macos") {
+        [
+            "/System/Library/Fonts/Supplemental/Arial.ttf",
+            "/Library/Fonts/Arial.ttf",
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect()
+    } else {
+        [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        ]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect()
+    };
+    for path in preferred {
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+
     fn walk(dir: &Path, depth: u32) -> Option<PathBuf> {
         if depth == 0 {
             return None;
@@ -288,8 +321,24 @@ fn find_ttf() -> Option<PathBuf> {
         }
         None
     }
-    for root in ["/usr/share/fonts", "/usr/local/share/fonts"] {
-        if let Some(path) = walk(Path::new(root), 6) {
+    let roots: Vec<PathBuf> = if cfg!(windows) {
+        vec![std::env::var_os("WINDIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+            .join("Fonts")]
+    } else if cfg!(target_os = "macos") {
+        vec![
+            PathBuf::from("/System/Library/Fonts"),
+            PathBuf::from("/Library/Fonts"),
+        ]
+    } else {
+        vec![
+            PathBuf::from("/usr/share/fonts"),
+            PathBuf::from("/usr/local/share/fonts"),
+        ]
+    };
+    for root in roots {
+        if let Some(path) = walk(&root, 6) {
             return Some(path);
         }
     }
@@ -299,7 +348,7 @@ fn find_ttf() -> Option<PathBuf> {
 #[test]
 fn path_text_mode_with_font_renders_outlines() {
     let Some(font) = find_ttf() else {
-        eprintln!("no .ttf font found under /usr/share/fonts; skipping CLI outline test");
+        eprintln!("no system .ttf font found; skipping CLI outline test");
         return;
     };
     let dir = TempDir::new("path-with-font");
