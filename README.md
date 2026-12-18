@@ -141,7 +141,7 @@ cargo run --release -p cubeviz --features "text-path raster" --example bench_ras
 
 | 環境 | 512×512（ラベルあり） | 800×800（ラベルあり） |
 | --- | ---: | ---: |
-| Windows x86_64 | **567 FPS**（平均 1.76 ms） | **363 FPS**（平均 2.76 ms） |
+| Windows x86_64（Core i9-13980HX） | **567 FPS**（平均 1.76 ms） | **363 FPS**（平均 2.76 ms） |
 | Linux x86_64（Core i3-12100F） | **498 FPS**（平均 2.01 ms） | **315 FPS**（平均 3.17 ms） |
 | macOS aarch64（M1 MacBook Air） | **315 FPS**（平均 3.18 ms） | **203 FPS**（平均 4.92 ms） |
 

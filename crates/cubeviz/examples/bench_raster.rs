@@ -275,9 +275,32 @@ fn cpu_model() -> String {
             }
         }
     }
-    if let Ok(id) = std::env::var("PROCESSOR_IDENTIFIER") {
-        if !id.trim().is_empty() {
-            return id.trim().to_string();
+    if cfg!(windows) {
+        if let Ok(output) = std::process::Command::new("reg")
+            .args([
+                "query",
+                r"HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+                "/v",
+                "ProcessorNameString",
+            ])
+            .output()
+        {
+            if output.status.success() {
+                let text = String::from_utf8_lossy(&output.stdout);
+                for line in text.lines() {
+                    if let Some((_, value)) = line.split_once("REG_SZ") {
+                        let name = value.trim();
+                        if !name.is_empty() {
+                            return name.to_string();
+                        }
+                    }
+                }
+            }
+        }
+        if let Ok(id) = std::env::var("PROCESSOR_IDENTIFIER") {
+            if !id.trim().is_empty() {
+                return id.trim().to_string();
+            }
         }
     }
     "unknown".to_string()
