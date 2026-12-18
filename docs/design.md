@@ -14,7 +14,7 @@
 | 入力形式 | Rust構造体 / JSON（シリアライズ形式は内部構造から分離） |
 | 出力形式 | SVG・PNG・WebP（静止画）、GIF・アニメーションWebP（動画） |
 | 描画方式 | CPU描画（GPU非必須、外部言語ランタイム非依存） |
-| 性能目標 | ネイティブCPUリアルタイム描画時に 60 FPS（1フレーム 16.67 ms 以内）→ **達成済み（実測 315〜509 FPS）** |
+| 性能目標 | ネイティブCPUリアルタイム描画時に 60 FPS（1フレーム 16.67 ms 以内）→ **達成済み（3 OS 実測 203〜587 FPS）** |
 | 対象外 | ロボットのアーム・リフトの描画 |
 
 ---
@@ -389,14 +389,22 @@ flowchart LR
 | 8 | 一部完了 | アニメーション生成（GIF / WebP・`reverse`・JSON `animation`）完了。リアルタイム表示・`rubiks_cube_solver` 連携 / WASM クレートは今後 | `cubeviz animate` による GIF89a / WebP 出力・固定カメラ確認済み |
 
 ### 60 FPS 性能実測結果（段階7）
-- 計測条件：Linux x86_64 / Intel Core i3-12100F、`cargo run --release -p cubeviz --features "text-path raster" --example bench_raster`、AA ON、毎フレーム部分回転 `U1D3` 角度更新＋矢印（`OutlineFont` 再利用）、SVG/PNGエンコードなし、ウォームアップ100フレーム＋計測1000フレーム。
+- 計測条件：`cargo run --release -p cubeviz --features "text-path raster" --example bench_raster`、AA ON、毎フレーム部分回転 `U1D3` 角度更新＋矢印（`OutlineFont` 再利用）、SVG/PNGエンコードなし、ウォームアップ100フレーム＋計測1000フレーム。
 
-| ケース | 平均 (ms) | p95 (ms) | FPS | 60 FPS目標 (≤16.67ms) |
-| --- | ---: | ---: | ---: | :---: |
-| 512×512 ラベルなし | 1.97 | 2.14 | 509.0 | PASS |
-| 512×512 ラベルあり（パス化・再利用） | 2.01 | 2.14 | 498.0 | PASS |
-| 800×800 ラベルなし | 3.07 | 3.27 | 325.4 | PASS |
-| 800×800 ラベルあり（パス化・再利用） | 3.17 | 3.36 | 315.4 | PASS |
+| 環境 | ケース | 平均 (ms) | p95 (ms) | FPS | 60 FPS目標 (≤16.67ms) |
+| --- | --- | ---: | ---: | ---: | :---: |
+| Windows x86_64 | 512×512 ラベルなし | 1.70 | 1.85 | 586.7 | PASS |
+| Windows x86_64 | 512×512 ラベルあり（パス化・再利用） | 1.76 | 1.95 | 567.1 | PASS |
+| Windows x86_64 | 800×800 ラベルなし | 2.67 | 2.90 | 374.4 | PASS |
+| Windows x86_64 | 800×800 ラベルあり（パス化・再利用） | 2.76 | 2.99 | 363.0 | PASS |
+| Linux x86_64（Core i3-12100F） | 512×512 ラベルなし | 1.97 | 2.14 | 509.0 | PASS |
+| Linux x86_64（Core i3-12100F） | 512×512 ラベルあり（パス化・再利用） | 2.01 | 2.14 | 498.0 | PASS |
+| Linux x86_64（Core i3-12100F） | 800×800 ラベルなし | 3.07 | 3.27 | 325.4 | PASS |
+| Linux x86_64（Core i3-12100F） | 800×800 ラベルあり（パス化・再利用） | 3.17 | 3.36 | 315.4 | PASS |
+| macOS aarch64（M1 MacBook Air） | 512×512 ラベルなし | 3.11 | 3.32 | 321.2 | PASS |
+| macOS aarch64（M1 MacBook Air） | 512×512 ラベルあり（パス化・再利用） | 3.18 | 3.39 | 314.9 | PASS |
+| macOS aarch64（M1 MacBook Air） | 800×800 ラベルなし | 4.88 | 5.21 | 205.1 | PASS |
+| macOS aarch64（M1 MacBook Air） | 800×800 ラベルあり（パス化・再利用） | 4.92 | 5.27 | 203.1 | PASS |
 
 ---
 

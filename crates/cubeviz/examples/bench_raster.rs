@@ -261,6 +261,20 @@ fn cpu_model() -> String {
             }
         }
     }
+    if cfg!(target_os = "macos") {
+        if let Ok(output) = std::process::Command::new("sysctl")
+            .args(["-n", "machdep.cpu.brand_string"])
+            .output()
+        {
+            if output.status.success() {
+                if let Ok(s) = String::from_utf8(output.stdout) {
+                    if !s.trim().is_empty() {
+                        return s.trim().to_string();
+                    }
+                }
+            }
+        }
+    }
     if let Ok(id) = std::env::var("PROCESSOR_IDENTIFIER") {
         if !id.trim().is_empty() {
             return id.trim().to_string();
