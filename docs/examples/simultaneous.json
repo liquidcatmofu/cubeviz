@@ -1,0 +1,16 @@
+{
+  "extends": "./defaults.json",
+  "style": {
+    "width": 240,
+    "height": 240
+  },
+  "animation": {
+    "moves": "U1D3 R2L1 F1B3",
+    "fps": 24,
+    "move_ms": 360,
+    "pause_ms": 100,
+    "start_hold_ms": 250,
+    "end_hold_ms": 500,
+    "easing": "ease-in-out"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "extends": "./defaults.json",
+  "state": {
+    "moves": "R U F'"
+  },
+  "layer_turn": {
+    "axis": "y",
+    "angles_deg": { "pos": -35.0, "mid": 0.0, "neg": -35.0 }
+  }
+}

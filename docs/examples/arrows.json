@@ -1,0 +1,14 @@
+{
+  "extends": "./defaults.json",
+  "state": {
+    "moves": "R U R' U'",
+    "mask": "oll"
+  },
+  "style": {
+    "text_mode": "path"
+  },
+  "annotations": [
+    { "type": "face_arrow", "face": "U", "direction": "cw", "label": "1", "color": "#1565C0" },
+    { "type": "face_arrow", "face": "R", "direction": "180", "label": "2", "color": "#C62828" }
+  ]
+}

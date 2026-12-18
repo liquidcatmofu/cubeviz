@@ -1,0 +1,13 @@
+{
+  "view": {
+    "mode": "3d",
+    "projection": "perspective",
+    "camera": { "azimuth_deg": 35.0, "elevation_deg": 28.0 }
+  },
+  "style": {
+    "width": 320,
+    "height": 320,
+    "background": "transparent",
+    "stroke_width": 2.0
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "extends": "./defaults.json",
+  "state": {
+    "moves": "R U R' U'"
+  },
+  "view": {
+    "mode": "net2d"
+  },
+  "style": {
+    "width": 320,
+    "height": 240,
+    "text_mode": "path"
+  },
+  "annotations": [
+    { "type": "label", "face": "U", "index": 4, "text": "U" },
+    { "type": "label", "face": "L", "index": 4, "text": "L" },
+    { "type": "label", "face": "F", "index": 4, "text": "F" },
+    { "type": "label", "face": "R", "index": 4, "text": "R" },
+    { "type": "label", "face": "B", "index": 4, "text": "B" },
+    { "type": "label", "face": "D", "index": 4, "text": "D" }
+  ]
+}

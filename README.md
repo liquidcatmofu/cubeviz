@@ -3,6 +3,18 @@
 3×3×3 ルービックキューブの任意の状態を可視化する、軽量な Rust 製描画ライブラリおよび CLI ツールです。  
 GPU や外部ランタイムに依存せず、CPU のみで **SVG / PNG 静止画** および **GIF / アニメーション WebP** を高速に生成できます。
 
+## 生成例
+
+| 3D 立体図（`oll` マスク＋順番付き回転矢印） | 対面同時部分回転（`U1D3` 途中） |
+| :---: | :---: |
+| <img src="docs/examples/arrows.svg" width="240" alt="OLL mask and face arrows"> | <img src="docs/examples/partial-turn.svg" width="240" alt="Simultaneous partial turn"> |
+| [arrows.json](docs/examples/arrows.json) | [partial-turn.json](docs/examples/partial-turn.json) |
+
+| 2D 展開図（`net2d`＋パス化ラベル） | アニメーション WebP（`U1D3 R2L1 F1B3`） |
+| :---: | :---: |
+| <img src="docs/examples/net2d.svg" width="240" alt="2D net layout"> | <img src="docs/examples/simultaneous.webp" width="240" alt="Simultaneous move animation"> |
+| [net2d.json](docs/examples/net2d.json) | [simultaneous.json](docs/examples/simultaneous.json) |
+
 ## 主な機能
 
 - **多様な状態指定**：標準回転記号（`R U R' U2`, `M/E/S`, `x/y/z`）、ソルバー記法（`U1/U2/U3`・対面同時回転 `U1D3 R2L1`）、`cp/co/ep/eo`、54枚ステッカー文字列・6×9配列（任意 `#RRGGBB`・グレー・非表示対応）
