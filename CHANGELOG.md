@@ -7,6 +7,18 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-19
+
+### Added
+
+- `cubeviz render` に静止画 WebP 出力（`.webp` 拡張子自動判定および `--format webp`、ロスレス VP8L・透過対応）を追加
+- `cubeviz render` / `cubeviz animate` に背景色を上書きする `--background <COLOR>` オプションを追加
+
+### Changed
+
+- リリースワークフローで `CHANGELOG.md` の該当バージョン節を GitHub Release 本文に自動反映し、配布アーカイブへ `CHANGELOG.md` を同梱するよう変更
+- ラスタライザベンチマーク（`bench_raster`）を `OutlineFont` 再利用方式に更新し、実測値をドキュメントへ反映
+
 ## [1.0.0] - 2026-12-18
 
 ### Added
@@ -22,5 +34,6 @@
 - JSON シーン仕様からの静止画生成（`cubeviz render`）、`--defaults` / `extends` による設定継承と 3 状態 `Patch<T>`、GIF89a / アニメーション WebP 書き出し（`cubeviz animate`）を提供する CLI（`cubeviz-cli`）
 - README、サンプルシーン（`docs/examples/`）、設計書（`docs/design.md`）、マルチプラットフォーム CI および自動リリースワークフロー
 
-[unreleased]: https://github.com/liquidcatmofu/cubeviz/compare/v1.0.0...HEAD
+[unreleased]: https://github.com/liquidcatmofu/cubeviz/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/liquidcatmofu/cubeviz/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/liquidcatmofu/cubeviz/releases/tag/v1.0.0
