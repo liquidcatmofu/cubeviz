@@ -1,7 +1,7 @@
 //! Animation encoders for the CLI frontend: GIF89a (pure Rust) and animated WebP.
 
 use cubeviz::{
-    build_draw_list_with_font, AnimationTimeline, Rasterizer, RgbaFrame, Scene,
+    build_draw_list_with_font, AnimationTimeline, Rasterizer, RgbaFrame, Scene, ViewMode,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10,24 +10,79 @@ pub enum AnimationFormat {
     Webp,
 }
 
-/// Collapse consecutive identical scenes (e.g. start_hold, pause, end_hold)
-/// into `(scene, duration_ms)` runs so static holds are encoded once with
-/// combined delay instead of duplicating identical frames.
-fn collapse_runs(timeline: &AnimationTimeline) -> Vec<(Scene, u32)> {
-    let total = timeline.total_frames();
-    let frame_ms = timeline.frame_delay_ms().max(1);
-    let mut runs: Vec<(Scene, u32)> = Vec::new();
-    for i in 0..total {
-        let scene = timeline.scene_at_frame(i);
-        if let Some((prev_scene, prev_ms)) = runs.last_mut() {
-            if *prev_scene == scene {
-                *prev_ms = prev_ms.saturating_add(frame_ms);
-                continue;
+/// Streaming iterator that yields `(scene, start_frame, end_frame)` runs,
+/// collapsing consecutive visually identical frames without buffering the
+/// entire timeline in memory.
+struct RunIter<'a> {
+    timeline: &'a AnimationTimeline,
+    next_idx: usize,
+    total: usize,
+}
+
+impl<'a> RunIter<'a> {
+    fn new(timeline: &'a AnimationTimeline) -> Self {
+        Self {
+            timeline,
+            next_idx: 0,
+            total: timeline.total_frames(),
+        }
+    }
+}
+
+fn scenes_visually_equal(a: &Scene, b: &Scene) -> bool {
+    if a.view.mode == ViewMode::Net2D && b.view.mode == ViewMode::Net2D {
+        a.state == b.state && a.style == b.style && a.annotations == b.annotations
+    } else {
+        a == b
+    }
+}
+
+impl<'a> Iterator for RunIter<'a> {
+    type Item = (Scene, usize, usize);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.next_idx >= self.total {
+            return None;
+        }
+        let start = self.next_idx;
+        let first = self.timeline.scene_at_frame(start);
+        let mut end = start + 1;
+        while end < self.total {
+            let cand = self.timeline.scene_at_frame(end);
+            if scenes_visually_equal(&first, &cand) {
+                end += 1;
+            } else {
+                break;
             }
         }
-        runs.push((scene, frame_ms));
+        self.next_idx = end;
+        Some((first, start, end))
     }
-    runs
+}
+
+fn checked_canvas_dims(scene: &Scene, max_dim: u32, format_name: &str) -> Result<(u32, u32), String> {
+    let convert = |v: f64, name: &str| -> Result<u32, String> {
+        if !v.is_finite() || v <= 0.0 {
+            return Err(format!("{format_name} {name} must be finite and > 0 (got {v})"));
+        }
+        let r = v.round();
+        if r < 1.0 || r > max_dim as f64 {
+            return Err(format!(
+                "{format_name} {name} must be in 1..={max_dim} (got {v})"
+            ));
+        }
+        Ok(r as u32)
+    };
+    let w = convert(scene.style.width, "width")?;
+    let h = convert(scene.style.height, "height")?;
+    if (w as usize)
+        .checked_mul(h as usize)
+        .and_then(|px| px.checked_mul(4))
+        .is_none()
+    {
+        return Err(format!("{format_name} dimensions {w}x{h} overflow memory"));
+    }
+    Ok((w, h))
 }
 
 fn render_scene(
@@ -35,36 +90,42 @@ fn render_scene(
     rasterizer: &mut Rasterizer,
     frame: &mut RgbaFrame,
     font_bytes: Option<&[u8]>,
-) -> Result<(u32, u32), String> {
+) -> Result<(), String> {
     let draw_list =
         build_draw_list_with_font(scene, font_bytes).map_err(|e| e.to_string())?;
     rasterizer
         .rasterize_into(&draw_list, frame)
-        .map_err(|e| e.to_string())?;
-    Ok((frame.width, frame.height))
+        .map_err(|e| e.to_string())
 }
 
-/// Render every frame of `timeline` and encode it as an infinitely looping
-/// GIF89a byte stream.
+/// Cumulative centiseconds (10ms units) for frame index `frame` at `fps`.
+fn frame_centiseconds(frame: usize, fps: u32) -> u64 {
+    let fps = fps.max(1) as u64;
+    ((frame as u64) * 100 + fps / 2) / fps
+}
+
+/// Cumulative milliseconds for frame index `frame` at `fps`.
+fn frame_milliseconds(frame: usize, fps: u32) -> u64 {
+    let fps = fps.max(1) as u64;
+    ((frame as u64) * 1000 + fps / 2) / fps
+}
+
+/// Render every run of `timeline` sequentially and encode it as an infinitely
+/// looping GIF89a byte stream using cumulative timestamps so total playback
+/// duration stays accurate.
 pub fn encode_gif(
     timeline: &AnimationTimeline,
     font_bytes: Option<&[u8]>,
 ) -> Result<Vec<u8>, String> {
-    let runs = collapse_runs(timeline);
+    let (width, height) = checked_canvas_dims(timeline.base_scene(), u16::MAX as u32, "GIF")?;
+    let (gw, gh) = (width as u16, height as u16);
+    let fps = timeline.fps();
+
     let mut rasterizer = Rasterizer::new();
     let mut frame = RgbaFrame::new(0, 0);
-
-    // Render the first run to establish canvas dimensions.
-    let (width, height) = render_scene(&runs[0].0, &mut rasterizer, &mut frame, font_bytes)?;
-    if width == 0 || height == 0 || width > u16::MAX as u32 || height > u16::MAX as u32 {
-        return Err(format!(
-            "GIF dimensions must be in 1..={} (got {width}x{height})",
-            u16::MAX
-        ));
-    }
-    let (gw, gh) = (width as u16, height as u16);
-
     let mut out = Vec::new();
+    let mut written_cs: u64 = 0;
+
     {
         let mut encoder = gif::Encoder::new(&mut out, gw, gh, &[])
             .map_err(|e| format!("GIF encoder initialization failed: {e}"))?;
@@ -72,63 +133,73 @@ pub fn encode_gif(
             .set_repeat(gif::Repeat::Infinite)
             .map_err(|e| format!("GIF repeat configuration failed: {e}"))?;
 
-        for (i, (scene, duration_ms)) in runs.iter().enumerate() {
-            if i > 0 {
-                render_scene(scene, &mut rasterizer, &mut frame, font_bytes)?;
+        for (run_idx, (scene, _start, end)) in RunIter::new(timeline).enumerate() {
+            render_scene(&scene, &mut rasterizer, &mut frame, font_bytes)?;
+            let target_cs = frame_centiseconds(end, fps);
+            let mut remaining_cs = target_cs.saturating_sub(written_cs).max(1);
+            written_cs += remaining_cs;
+
+            // Split very long holds (> 655.35s) across multiple GIF frames.
+            while remaining_cs > 0 {
+                let chunk_cs = remaining_cs.min(u16::MAX as u64) as u16;
+                remaining_cs -= chunk_cs as u64;
+                // `from_rgba_speed` mutates the slice in place; clone only if
+                // splitting across multiple chunks.
+                let mut gif_frame = if remaining_cs > 0 {
+                    let mut copy = frame.data.clone();
+                    gif::Frame::from_rgba_speed(gw, gh, &mut copy, 10)
+                } else {
+                    gif::Frame::from_rgba_speed(gw, gh, &mut frame.data, 10)
+                };
+                gif_frame.delay = chunk_cs;
+                gif_frame.dispose = gif::DisposalMethod::Background;
+                encoder
+                    .write_frame(&gif_frame)
+                    .map_err(|e| format!("GIF run {run_idx} encoding failed: {e}"))?;
             }
-            // GIF delay is in hundredths of a second (10 ms units).
-            let delay_units = ((*duration_ms + 5) / 10).clamp(1, u16::MAX as u32) as u16;
-            let mut gif_frame =
-                gif::Frame::from_rgba_speed(gw, gh, &mut frame.data, 10);
-            gif_frame.delay = delay_units;
-            gif_frame.dispose = gif::DisposalMethod::Background;
-            encoder
-                .write_frame(&gif_frame)
-                .map_err(|e| format!("GIF frame {i} encoding failed: {e}"))?;
         }
     }
     Ok(out)
 }
 
-/// Render every frame of `timeline` and encode it as an infinitely looping
-/// animated WebP byte stream.
+/// Render every run of `timeline` sequentially and encode it as an infinitely
+/// looping animated WebP byte stream using cumulative timestamps.
 pub fn encode_webp(
     timeline: &AnimationTimeline,
     font_bytes: Option<&[u8]>,
 ) -> Result<Vec<u8>, String> {
-    let runs = collapse_runs(timeline);
+    // WebP canvas limit is 16383x16383.
+    let (width, height) = checked_canvas_dims(timeline.base_scene(), 16383, "WebP")?;
+    let fps = timeline.fps();
+
     let mut rasterizer = Rasterizer::new();
     let mut frame = RgbaFrame::new(0, 0);
-
-    let (width, height) = render_scene(&runs[0].0, &mut rasterizer, &mut frame, font_bytes)?;
-    if width == 0 || height == 0 {
-        return Err(format!(
-            "WebP dimensions must be positive (got {width}x{height})"
-        ));
-    }
-
     let mut encoder = webp_animation::Encoder::new((width, height))
         .map_err(|e| format!("WebP encoder init failed: {e}"))?;
 
-    let mut timestamp_ms: i64 = 0;
-    for (i, (scene, duration_ms)) in runs.iter().enumerate() {
-        if i > 0 {
-            render_scene(scene, &mut rasterizer, &mut frame, font_bytes)?;
+    let mut prev_ts: i64 = -1;
+    for (run_idx, (scene, start, _end)) in RunIter::new(timeline).enumerate() {
+        render_scene(&scene, &mut rasterizer, &mut frame, font_bytes)?;
+        let mut ts = frame_milliseconds(start, fps) as i64;
+        if ts <= prev_ts {
+            ts = prev_ts + 1;
         }
-        let ts = i32::try_from(timestamp_ms)
+        let ts_i32 = i32::try_from(ts)
             .map_err(|_| "animation is too long for WebP timestamps".to_string())?;
         encoder
-            .add_frame(&frame.data, ts)
-            .map_err(|e| format!("WebP frame {i} encoding failed: {e}"))?;
-        timestamp_ms = timestamp_ms
-            .checked_add(*duration_ms as i64)
-            .ok_or_else(|| "animation is too long for WebP timestamps".to_string())?;
+            .add_frame(&frame.data, ts_i32)
+            .map_err(|e| format!("WebP run {run_idx} encoding failed: {e}"))?;
+        prev_ts = ts;
     }
 
-    let final_ts = i32::try_from(timestamp_ms)
+    let mut final_ts = frame_milliseconds(timeline.total_frames(), fps) as i64;
+    if final_ts <= prev_ts {
+        final_ts = prev_ts + 1;
+    }
+    let final_ts_i32 = i32::try_from(final_ts)
         .map_err(|_| "animation is too long for WebP timestamps".to_string())?;
     let data = encoder
-        .finalize(final_ts)
+        .finalize(final_ts_i32)
         .map_err(|e| format!("WebP animation finalization failed: {e}"))?;
     Ok(data.to_vec())
 }

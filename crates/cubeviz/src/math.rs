@@ -204,11 +204,16 @@ impl Mat3 {
             return None;
         }
         let [x, y, z, w] = q;
-        let n = (x * x + y * y + z * z + w * w).sqrt();
-        if !(n > 0.0) {
+        let max_abs = x.abs().max(y.abs()).max(z.abs()).max(w.abs());
+        if !(max_abs > 0.0) {
             return None;
         }
-        let (x, y, z, w) = (x / n, y / n, z / n, w / n);
+        let (sx, sy, sz, sw) = (x / max_abs, y / max_abs, z / max_abs, w / max_abs);
+        let n = (sx * sx + sy * sy + sz * sz + sw * sw).sqrt();
+        if !(n > 0.0) || !n.is_finite() {
+            return None;
+        }
+        let (x, y, z, w) = (sx / n, sy / n, sz / n, sw / n);
         Some(Self::new([
             [
                 1.0 - 2.0 * (y * y + z * z),

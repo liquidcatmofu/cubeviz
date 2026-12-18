@@ -290,7 +290,10 @@ pub enum ArrowDirection {
 /// Annotation / decoration primitive attached to a scene.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-#[cfg_attr(feature = "serde", serde(tag = "type", rename_all = "snake_case"))]
+#[cfg_attr(
+    feature = "serde",
+    serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)
+)]
 pub enum Annotation {
     /// Text on a sticker.
     Label { face: Face, index: u8, text: String },

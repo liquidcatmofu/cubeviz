@@ -56,7 +56,7 @@ cubeviz/
   - CLIの `--font <path>` でデフォルトフォントを指定・上書き可能。
 - **エラー・境界方針**：
   - `text_mode: "path"` でフォント未指定、フォント読込失敗、欠落グリフ、または `text-path` feature無効時は明確なエラーを返す。
-  - CPUラスターバックエンド（`tiny-skia`）では `text_mode: "path"` を必須とする（`text_mode: "text"` 指定時はエラー）。
+  - CPUラスターバックエンド（`tiny-skia`）では描画命令に `DrawCommand::Text` が含まれる場合エラーを返す（ラベル付きシーンでは `text_mode: "path"`＋フォント指定が必須。ラベルのないシーンは `text_mode: "text"` のままでもラスター描画可能）。
   - **初期レイアウト範囲**：英数字・記号（`0-9`, `U/D/F/R/B/L`, `'`, `+`, `-` 等）の単純横組み（`advance_width` 積み上げ、バウンディングボックス基準の中央揃え、フォント座標Y上向き→SVG座標Y下向きの反転、フォントサイズ換算）を対象とする。日本語や合字等の複雑なシェーピングは初期対象外（必要時に `rustybuzz` 等を検討）。
 
 ---
@@ -204,14 +204,14 @@ CubeState → LayerTurn → Pose → View
 | 型 | 役割 | 主な内容・境界条件 |
 | --- | --- | --- |
 | `Sticker` | 1枚のステッカー状態 | `White`..`Orange` / `Gray` / `Hidden`(非表示) / `Rgb(u8, u8, u8)` |
-| `CubeState` | 54枚のステッカー状態 | `[[Sticker; 9]; 6]`。`solved()`, `from_moves()`, `from_cubie(cp, co, ep, eo)` を提供 |
+| `CubeState` | 54枚のステッカー状態 | `[[Sticker; 9]; 6]`。`solved()`, `from_moves()`, `from_cubie(&CubieState)` / `from_cubie_parts(cp, co, ep, eo)` を提供 |
 | `LayerTurn` | 途中の部分回転（任意） | 回転軸（`X`/`Y`/`Z`）と3層（`neg: -1, mid: 0, pos: +1`）の右手系回転角（deg） |
-| `Pose` | キューブ全体の表示姿勢 | 排他的な3形式：`UpFront { up, front }`（有効な24姿勢）/ `Quat([f64; 4])` / `EulerDeg([f64; 3])` |
+| `Pose` | キューブ全体の表示姿勢 | 排他的な3形式：`UpFront { up, front }`（有効な24姿勢）/ `Quat([x, y, z, w])` / `EulerDeg([rx, ry, rz])`（適用順 `Rz * Ry * Rx`） |
 | `View` | 視点・投影・レイアウト | `mode`: `"3d"` / `"net2d"`、`projection`: `"orthographic"` / `"perspective"`。カメラ球面座標：`azimuth_deg`（`+Z` 正面を `0°` とし `+Y` 軸周りに `+X` 方向へ正）、`elevation_deg`（`XZ` 平面を `0°` とし `+Y` 方向へ正、`-90°..=+90°`）。上方向は `+Y`、`|dot(view_dir, +Y)| > 0.999` のとき `-Z` へフォールバック |
 | `Style` | 外観設定 | パレット、線幅、ステッカー余白・角丸、背景色、サイズ、`text_mode`（`text` / `path`）、`font_family` / `font` |
 | `Annotation` | 注釈・装飾 | `label`（ステッカー上文字）、`highlight`（ステッカー枠強調）、`face_arrow`（実回転角 +90°/`cw`, -90°/`ccw`, 180°/`180` に一致した面回転矢印＋任意の順番バッジ `label`・`color`）、`sticker_arrow`（置換矢印＋任意 `color`）。`label`・`highlight` は親ステッカーと**同一のBSP順**で描画し、他層に隠れる場合は正しく遮蔽する。矢印・バッジは前面のオーバーレイ層に描画する |
 | `Scene` | 描画対象の集約 | `state`, `layer_turn`, `pose`, `view`, `style`, `annotations` |
-| `AnimationTimeline` | アニメーション補間 | 開始 `Scene`・回転記号列・`AnimConfig`（`fps`, `move_duration_ms`, `pause_ms`, `start_hold_ms`, `end_hold_ms`, `easing`: `Linear`/`EaseInOut`, `reverse`）から任意のフレーム時点の `Scene` を生成。180°手は `×1.4` 時間延長、目標角到達で離散状態を確定反映 |
+| `AnimationTimeline` | アニメーション補間 | 開始 `Scene`（初期 `layer_turn` はクリアされる）・回転記号列・`AnimConfig`（`fps`, `move_duration_ms`, `pause_ms`, `start_hold_ms`, `end_hold_ms`, `easing`: `Linear`/`EaseInOut`, `reverse`）から任意のフレーム時点の `Scene` を O(log N) で生成。180°手は `×1.4` 時間延長、目標角到達で離散状態を確定反映 |
 
 ### 組み込みデフォルト値
 外部デフォルト・個別JSONで省略された項目は以下の値を採用する。
@@ -247,6 +247,7 @@ flowchart LR
 
 ### 3Dフィット計算（固定カメラ）
 - 3D立体図では、回転・姿勢変更によってキューブが画面内で伸縮・移動する「ブリージング」を防ぐため、毎フレームの実ポリゴン境界ではなく**回転不変のキューブ外接球（`r = 2.60`）**を基準にスケールとセンタリングを行う（前面オーバーレイが外接球を超える場合のみ対称拡張）。
+- ※ 透視投影でカメラ距離が外接球半径以下（`distance <= 2.60`）の場合は外接球投影が成立しないため、実ポリゴン境界によるフィットへフォールバックする。
 
 ### 遮蔽処理（分離平面に基づくBSP方式）
 同時に回転できる軸を**1軸まで**と制約することで、3つの層（`-1`, `0`, `+1`）は2枚の平行な分離平面（`coord = ±0.5`）で完全に分離される。**透視投影と平行投影で判定基準を分ける**ことで、どちらの投影でも厳密な描画順を保証する。
@@ -312,7 +313,7 @@ flowchart LR
   - 文字集合・回転記号の構文
 - **物理的成立性検証（オプショナル）**：
   - パーツの重複チェック、`sum(co) % 3 == 0`、`sum(eo) % 2 == 0`、置換パリティ一致。
-  - 教材向けの不完全・非物理図を許容するため、デフォルトでは要求せず、**マスク適用前の状態**に対して明示的に実行する検証API（`validate_solvable()`）として分離する。
+  - 教材向けの不完全・非物理図を許容するため、デフォルトでは要求せず、明示的な `state.cubie` 初期状態に対して**マスク適用前**に実行する検証API（`validate_solvable()` / CLI `--validate-solvable`）として分離する（`state.stickers` には適用しない）。
 
 ### 最小記述の例
 ```json

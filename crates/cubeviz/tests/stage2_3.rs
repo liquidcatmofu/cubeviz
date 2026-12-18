@@ -498,4 +498,27 @@ fn svg_writer_escapes_and_handles_non_finite_commands() {
     assert!(out.contains(">a&amp;b&lt;c&gt;&quot;&apos;</text>"));
     assert!(out.contains("font-family=\"F&amp;&quot;ont\""));
     assert_eq!(escape_xml("&<>\"'"), "&amp;&lt;&gt;&quot;&apos;");
+    assert_eq!(escape_xml("ok\x00\x07\t\n!"), "ok\t\n!");
+}
+
+#[test]
+fn non_ascii_palette_color_and_large_quaternion_do_not_panic_or_overflow() {
+    // Regression: non-ASCII "#あ" in palette.w with a U-face label must not panic.
+    let mut scene = Scene::default();
+    scene.style.palette.w = "#あ".into();
+    scene.annotations.push(Annotation::Label {
+        face: Face::U,
+        index: 4,
+        text: "U".into(),
+    });
+    let svg = render_svg(&scene).unwrap();
+    assert_svg_sane(&svg);
+
+    // Regression: huge finite quaternion components must not overflow norm^2 to Inf.
+    let m = Mat3::from_quat([1e200, 0.0, 0.0, 1e200]).expect("should normalize cleanly");
+    for row in m.m {
+        for v in row {
+            assert!(v.is_finite(), "non-finite matrix entry {v}");
+        }
+    }
 }

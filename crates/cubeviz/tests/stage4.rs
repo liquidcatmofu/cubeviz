@@ -1,3 +1,5 @@
+#![cfg(feature = "serde")]
+
 use cubeviz::*;
 
 fn assert_svg_sane(svg: &str) {
@@ -262,6 +264,7 @@ fn unknown_fields_are_rejected() {
         r####"{"view": {"camera": {"azimuth": 10}}}"####,
         r####"{"pose": {"up": "U", "front": "F", "extra": 1}}"####,
         r####"{"layer_turn": {"axis": "y", "angles_deg": {"pos": 1.0, "foo": 2.0}}}"####,
+        r####"{"annotations": [{"type": "label", "face": "U", "index": 4, "text": "U", "extra": 1}]}"####,
     ] {
         let err = SceneSpec::from_json_str(json).unwrap_err();
         assert!(

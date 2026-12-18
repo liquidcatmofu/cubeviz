@@ -187,6 +187,7 @@ struct TimedStep {
     step: AnimStep,
     state_before: CubeState,
     state_after: CubeState,
+    start_frame: usize,
     move_frames: usize,
     pause_frames: usize,
 }
@@ -221,6 +222,7 @@ impl AnimationTimeline {
         let mut steps = Vec::with_capacity(parsed.len());
         let mut state = base_scene.state;
         let count = parsed.len();
+        let mut cursor = start_frames;
         for (i, step) in parsed.into_iter().enumerate() {
             let state_before = state;
             let mut state_after = state;
@@ -249,17 +251,16 @@ impl AnimationTimeline {
                 step,
                 state_before,
                 state_after,
+                start_frame: cursor,
                 move_frames,
                 pause_frames,
             });
+            cursor += move_frames + pause_frames;
             state = state_after;
         }
 
         let end_frames = frames_for_ms(config.end_hold_ms, fps);
-        let mut total_frames = start_frames + end_frames;
-        for timed in &steps {
-            total_frames += timed.move_frames + timed.pause_frames;
-        }
+        let mut total_frames = cursor + end_frames;
         if total_frames == 0 {
             total_frames = 1;
         }
@@ -273,6 +274,16 @@ impl AnimationTimeline {
             total_frames,
             final_state: state,
         })
+    }
+
+    /// Configured frames per second.
+    pub fn fps(&self) -> u32 {
+        self.config.fps
+    }
+
+    /// Reference to the base scene used to construct this timeline.
+    pub fn base_scene(&self) -> &Scene {
+        &self.base_scene
     }
 
     /// Total number of frames in the animation (always >= 1).
@@ -311,10 +322,13 @@ impl AnimationTimeline {
             return scene;
         }
 
-        let mut cursor = self.start_frames;
-        for timed in &self.steps {
-            if idx < cursor + timed.move_frames {
-                let local = idx - cursor;
+        // Binary search for the step covering `idx` in O(log N).
+        let pos = self.steps.partition_point(|s| s.start_frame <= idx);
+        if pos > 0 {
+            let timed = &self.steps[pos - 1];
+            let move_end = timed.start_frame + timed.move_frames;
+            if idx < move_end {
+                let local = idx - timed.start_frame;
                 if local + 1 == timed.move_frames {
                     scene.state = timed.state_after;
                     return scene;
@@ -334,13 +348,10 @@ impl AnimationTimeline {
                 });
                 return scene;
             }
-            cursor += timed.move_frames;
-
-            if idx < cursor + timed.pause_frames {
+            if idx < move_end + timed.pause_frames {
                 scene.state = timed.state_after;
                 return scene;
             }
-            cursor += timed.pause_frames;
         }
 
         // Terminal hold (also covers zero-move timelines).

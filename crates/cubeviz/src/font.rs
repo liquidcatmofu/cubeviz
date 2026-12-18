@@ -136,7 +136,9 @@ impl<'a> OutlineFont<'a> {
                 segments: Vec::new(),
                 points: Vec::new(),
             };
-            let _ = self.face.outline_glyph(glyph_id, &mut builder);
+            if self.face.outline_glyph(glyph_id, &mut builder).is_none() && !ch.is_whitespace() {
+                return Err(Error::MissingGlyph(ch));
+            }
             all_segments.extend(builder.segments);
             all_points.extend(builder.points);
             pen_x += advance;

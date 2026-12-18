@@ -34,10 +34,14 @@ impl RgbaFrame {
     /// Create an empty frame buffer (reusable with
     /// [`Rasterizer::rasterize_into`]).
     pub fn new(width: u32, height: u32) -> Self {
+        let len = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|px| px.checked_mul(4))
+            .expect("RgbaFrame dimensions overflow usize");
         Self {
             width,
             height,
-            data: vec![0; width as usize * height as usize * 4],
+            data: vec![0; len],
         }
     }
 }
@@ -414,7 +418,10 @@ fn paint_commands(pixmap: &mut Pixmap, commands: &[DrawCommand]) -> Result<(), E
 fn copy_pixmap_to_frame(pixmap: &Pixmap, frame: &mut RgbaFrame) {
     let width = pixmap.width();
     let height = pixmap.height();
-    let len = width as usize * height as usize * 4;
+    let len = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|px| px.checked_mul(4))
+        .expect("pixmap dimensions overflow usize");
     frame.width = width;
     frame.height = height;
     if frame.data.len() != len {

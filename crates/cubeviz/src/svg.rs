@@ -5,7 +5,8 @@ use crate::error::Error;
 use crate::render::build_draw_list_with_font;
 use crate::scene::Scene;
 
-/// Escape XML text and attribute values (`&`, `<`, `>`, `"`, `'`).
+/// Escape XML text and attribute values (`&`, `<`, `>`, `"`, `'`),
+/// stripping control characters disallowed in XML 1.0.
 pub fn escape_xml(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for ch in input.chars() {
@@ -15,6 +16,8 @@ pub fn escape_xml(input: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
+            '\t' | '\n' | '\r' => out.push(ch),
+            c if c < '\u{20}' || c == '\u{FFFE}' || c == '\u{FFFF}' => {}
             _ => out.push(ch),
         }
     }

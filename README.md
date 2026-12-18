@@ -15,6 +15,8 @@ GPU や外部ランタイムに依存せず、CPU のみで **SVG / PNG 静止�
 | <img src="docs/examples/net2d.svg" width="240" alt="2D net layout"> | <img src="docs/examples/simultaneous.webp" width="240" alt="Simultaneous move animation"> |
 | [net2d.json](docs/examples/net2d.json) | [simultaneous.json](docs/examples/simultaneous.json) |
 
+> `arrows.json` と `net2d.json` は `text_mode: "path"` を使用しているため、再生成時は `--font` で `.ttf` / `.otf` ファイルを指定してください（例：`cubeviz render docs/examples/arrows.json --font /path/to/font.ttf -o arrows.svg`）。
+
 ## 主な機能
 
 - **多様な状態指定**：標準回転記号（`R U R' U2`, `M/E/S`, `x/y/z`）、ソルバー記法（`U1/U2/U3`・対面同時回転 `U1D3 R2L1`）、`cp/co/ep/eo`、54枚ステッカー文字列・6×9配列（任意 `#RRGGBB`・グレー・非表示対応）

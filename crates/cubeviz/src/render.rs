@@ -89,6 +89,9 @@ fn sticker_color(sticker: Sticker, palette: &Palette) -> Option<String> {
 fn parse_hex_color(s: &str) -> Option<(u8, u8, u8)> {
     let s = s.trim();
     let hex = s.strip_prefix('#')?;
+    if !hex.is_ascii() {
+        return None;
+    }
     match hex.len() {
         3 => {
             let r = u8::from_str_radix(&hex[0..1], 16).ok()? * 17;

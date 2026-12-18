@@ -623,3 +623,77 @@ fn animate_reads_animation_section_from_json_and_supports_reverse() {
     let bytes = fs::read(&out).unwrap();
     assert_eq!(&bytes[..6], b"GIF89a");
 }
+
+#[test]
+fn multilevel_defaults_plus_extends_preserves_null_clear() {
+    let dir = TempDir::new("multilevel-null-clear");
+    let defaults = dir.write("defaults.json", r##"{"style": {"width": 900}}"##);
+    let _parent = dir.write("parent.json", r##"{"style": null}"##);
+    let child = dir.write(
+        "child.json",
+        r##"{"extends": "./parent.json", "style": {"height": 300}}"##,
+    );
+    let out = dir.path.join("out.svg");
+
+    let output = cubeviz()
+        .arg("render")
+        .arg(&child)
+        .arg("--defaults")
+        .arg(&defaults)
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let svg = fs::read_to_string(&out).unwrap();
+    // Parent's `style: null` cleared defaults' width=900 back to built-in 400.
+    assert!(svg.contains("width=\"400\""), "svg: {svg}");
+    assert!(svg.contains("height=\"300\""), "svg: {svg}");
+}
+
+#[test]
+fn gif_cumulative_timestamps_preserve_exact_duration() {
+    let dir = TempDir::new("gif-duration");
+    let scene = dir.write(
+        "scene.json",
+        r##"{"style": {"width": 64, "height": 64, "background": "#FFFFFF"}}"##,
+    );
+    let out = dir.path.join("exact.gif");
+    let output = cubeviz()
+        .arg("animate")
+        .arg(&scene)
+        .arg("--moves")
+        .arg("R")
+        .arg("--fps")
+        .arg("30")
+        .arg("--move-ms")
+        .arg("1000")
+        .arg("--pause-ms")
+        .arg("0")
+        .arg("--start-hold-ms")
+        .arg("0")
+        .arg("--end-hold-ms")
+        .arg("0")
+        .arg("-o")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let bytes = fs::read(&out).unwrap();
+    let mut decoder = gif::DecodeOptions::new()
+        .read_info(std::io::Cursor::new(&bytes))
+        .unwrap();
+    let mut total_cs = 0u32;
+    while let Some(frame) = decoder.read_next_frame().unwrap() {
+        total_cs += frame.delay as u32;
+    }
+    assert_eq!(total_cs, 100, "expected 1000ms (100cs), got {total_cs}cs");
+}

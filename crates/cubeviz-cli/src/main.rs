@@ -136,15 +136,19 @@ fn run(cli: Cli) -> Result<(), String> {
             let mut combined = SceneSpec::default();
             for default_path in &defaults {
                 let mut stack = Vec::new();
-                let spec = load_spec_file(default_path, &mut stack)
+                let chain = load_spec_chain(default_path, &mut stack)
                     .map_err(|e| format!("{}: {e}", default_path.display()))?;
-                combined = combined.merge(&spec);
+                for spec in chain {
+                    combined = combined.merge(&spec);
+                }
             }
 
             let mut stack = Vec::new();
-            let input_spec = load_spec_file(&input, &mut stack)
+            let input_chain = load_spec_chain(&input, &mut stack)
                 .map_err(|e| format!("{}: {e}", input.display()))?;
-            combined = combined.merge(&input_spec);
+            for spec in input_chain {
+                combined = combined.merge(&spec);
+            }
 
             let mut scene = combined
                 .resolve_with_options(ResolveOptions { validate_solvable })
@@ -194,17 +198,20 @@ fn run(cli: Cli) -> Result<(), String> {
             let mut combined = SceneSpec::default();
             for default_path in &defaults {
                 let mut stack = Vec::new();
-                let spec = load_spec_file(default_path, &mut stack)
+                let chain = load_spec_chain(default_path, &mut stack)
                     .map_err(|e| format!("{}: {e}", default_path.display()))?;
-                combined = combined.merge(&spec);
+                for spec in chain {
+                    combined = combined.merge(&spec);
+                }
             }
-            let mut stack = Vec::new();
-            let input_spec = match &input {
-                Some(path) => load_spec_file(path, &mut stack)
-                    .map_err(|e| format!("{}: {e}", path.display()))?,
-                None => SceneSpec::default(),
-            };
-            combined = combined.merge(&input_spec);
+            if let Some(path) = &input {
+                let mut stack = Vec::new();
+                let input_chain = load_spec_chain(path, &mut stack)
+                    .map_err(|e| format!("{}: {e}", path.display()))?;
+                for spec in input_chain {
+                    combined = combined.merge(&spec);
+                }
+            }
 
             let mut scene = combined
                 .resolve_with_options(ResolveOptions {
@@ -339,10 +346,10 @@ fn detect_format(output: Option<&Path>) -> Result<OutputFormat, String> {
 }
 
 
-/// Recursively load a JSON spec, resolving `extends` relative to the file that
-/// contains it. `stack` holds canonical paths currently being visited so
-/// self-references and mutual cycles are reported as clear errors.
-fn load_spec_file(path: &Path, stack: &mut Vec<PathBuf>) -> Result<SceneSpec, String> {
+/// Recursively load a JSON spec and its `extends` ancestors in parent-to-child
+/// order so callers can merge `--defaults` and `extends` chains strictly left
+/// to right (preserving intermediate `null` clears).
+fn load_spec_chain(path: &Path, stack: &mut Vec<PathBuf>) -> Result<Vec<SceneSpec>, String> {
     let canonical =
         fs::canonicalize(path).map_err(|e| format!("cannot access {}: {e}", path.display()))?;
 
@@ -373,11 +380,12 @@ fn load_spec_file(path: &Path, stack: &mut Vec<PathBuf>) -> Result<SceneSpec, St
     let result = match spec.extends.clone() {
         Some(extends) => {
             let extends_path = resolve_relative(&base_dir, &extends);
-            let parent = load_spec_file(&extends_path, stack)
+            let mut chain = load_spec_chain(&extends_path, stack)
                 .map_err(|e| format!("failed to load extends {extends:?}: {e}"))?;
-            Ok(parent.merge(&spec))
+            chain.push(spec);
+            Ok(chain)
         }
-        None => Ok(spec),
+        None => Ok(vec![spec]),
     };
     stack.pop();
     result
