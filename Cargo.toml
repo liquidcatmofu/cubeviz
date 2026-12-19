@@ -2,6 +2,7 @@
 members = [
     "crates/rubikviz",
     "crates/rubikviz-cli",
+    "crates/rubikviz-wasm",
 ]
 resolver = "2"
 

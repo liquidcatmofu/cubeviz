@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::cubie::CubieState;
 use crate::error::Error;
 use crate::face::{Color, Face, Sticker};
-use crate::moves::{apply_op_54, parse_move_token};
+use crate::moves::{apply_op_54, parse_move_token, MoveOp};
 
 /// `solver[j] = row_major[ROW_MAJOR_TO_SOLVER[j]]` (cube_transform.py `color_map`).
 pub const ROW_MAJOR_TO_SOLVER: [usize; 9] = [0, 2, 8, 6, 1, 5, 7, 3, 4];
@@ -181,6 +181,11 @@ impl CubeState {
     /// Build a state from solver layout.
     pub fn from_solver_faces(faces: &[[Sticker; 9]; 6]) -> Self {
         CubeState(solver_to_row_major(faces))
+    }
+
+    /// Apply a single discrete [`MoveOp`] directly.
+    pub fn apply_op(&mut self, op: MoveOp) {
+        apply_op_54(&mut self.0, op);
     }
 
     /// Apply one move token (standard or solver notation).

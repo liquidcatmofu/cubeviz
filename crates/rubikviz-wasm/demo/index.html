@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>rubikviz WASM Simulator</title>
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <header>
+    <div>
+      <h1>rubikviz WASM Simulator</h1>
+      <p class="subtitle">CPU rasterized 3×3×3 Rubik's Cube in WebAssembly — drag to orbit, scroll to zoom, press R/U/F/L/D/B (+Shift for ')</p>
+    </div>
+    <div class="badges">
+      <span id="status-badge" class="badge solved">SOLVED</span>
+      <span id="fps-badge" class="badge neutral">-- ms</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="viewport-panel">
+      <canvas id="cube-canvas" width="512" height="512"></canvas>
+      <div class="viewport-bar">
+        <label><input type="checkbox" id="toggle-perspective" checked /> Perspective</label>
+        <label><input type="checkbox" id="toggle-net2d" /> 2D Net</label>
+        <label class="slider-label">
+          Speed
+          <input type="range" id="speed-slider" min="80" max="600" step="10" value="220" />
+          <span id="speed-value">220 ms</span>
+        </label>
+        <div class="export-group">
+          <button id="btn-reset-view" class="secondary">Reset View</button>
+          <button id="btn-export-svg" class="secondary">SVG</button>
+          <button id="btn-export-png" class="secondary">PNG</button>
+          <button id="btn-export-webp" class="secondary">WebP</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="controls-panel">
+      <div class="card">
+        <div class="card-header">
+          <h2>Sequence Player</h2>
+          <span id="player-time" class="time-readout">0.00s / 0.00s</span>
+        </div>
+        <div class="seq-fields">
+          <label class="field-label">
+            <span>Setup (start state; blank = solved)</span>
+            <input id="setup-input" type="text" value="" placeholder="blank = solved (e.g. R U R' U')" />
+          </label>
+          <label class="field-label">
+            <span>Sequence (moves to play / export)</span>
+            <input id="moves-input" type="text" value="U1D3 R2L1 F1B3" placeholder="e.g. R U R' U' or U1D3 R2L1" />
+          </label>
+        </div>
+        <div class="scrubber-row">
+          <input id="player-scrubber" type="range" min="0" max="1000" step="1" value="0" />
+        </div>
+        <div class="transport-bar">
+          <button id="btn-seek-start" class="secondary icon-btn" title="Start">⏮</button>
+          <button id="btn-step-back" class="secondary icon-btn" title="Step back">⏪</button>
+          <button id="btn-play-pause" class="play-btn" title="Play / Pause (P)">▶ Play</button>
+          <button id="btn-step-fwd" class="secondary icon-btn" title="Step forward">⏩</button>
+          <button id="btn-seek-end" class="secondary icon-btn" title="End">⏭</button>
+          <label class="inline-check compact"><input type="checkbox" id="player-loop" /> Loop</label>
+          <label class="inline-check compact"><input type="checkbox" id="player-reverse" /> Rev</label>
+        </div>
+        <div class="btn-row">
+          <button id="btn-rec" class="secondary">● Rec</button>
+          <button id="btn-scramble" class="secondary">Scramble (20)</button>
+          <button id="btn-reset" class="danger">Reset</button>
+        </div>
+        <p id="error-msg" class="error" hidden></p>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Single Face</h2>
+          <span class="color-legend">
+            <span class="dot" style="background:#FFFFFF" title="U (White)"></span>
+            <span class="dot" style="background:#FFD500" title="D (Yellow)"></span>
+            <span class="dot" style="background:#B71234" title="R (Red)"></span>
+            <span class="dot" style="background:#FF5800" title="L (Orange)"></span>
+            <span class="dot" style="background:#009B48" title="F (Green)"></span>
+            <span class="dot" style="background:#0046AD" title="B (Blue)"></span>
+          </span>
+        </div>
+        <div class="move-grid" id="grid-basic"></div>
+      </div>
+
+      <div class="card">
+        <h2>Simultaneous &amp; Slices</h2>
+        <div class="move-grid" id="grid-extra"></div>
+      </div>
+
+      <div class="card">
+        <h2>Appearance &amp; Style</h2>
+        <div class="anim-meta">
+          <label>
+            Mask
+            <select id="style-mask">
+              <option value="">None</option>
+              <option value="oll">OLL</option>
+              <option value="pll">PLL</option>
+              <option value="f2l">F2L</option>
+              <option value="cross">Cross</option>
+            </select>
+          </label>
+          <label>
+            Background
+            <div class="bg-row">
+              <input id="style-bg-color" type="color" value="#0b1120" />
+              <label class="inline-check compact">
+                <input id="style-bg-transparent" type="checkbox" /> Trans
+              </label>
+            </div>
+          </label>
+          <label>
+            Stroke (<span id="stroke-value">1.0</span>)
+            <input id="style-stroke" type="range" min="0" max="4" step="0.2" value="1.0" />
+          </label>
+          <label>
+            Radius (<span id="radius-value">0.12</span>)
+            <input id="style-radius" type="range" min="0" max="0.45" step="0.02" value="0.12" />
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Animation Export</h2>
+        <div class="anim-meta">
+          <label>
+            FPS
+            <input id="anim-fps" type="number" min="5" max="60" value="24" />
+          </label>
+          <label>
+            Size
+            <select id="anim-size">
+              <option value="240">240px</option>
+              <option value="320" selected>320px</option>
+              <option value="400">400px</option>
+              <option value="512">512px</option>
+            </select>
+          </label>
+        </div>
+        <div class="btn-row">
+          <button id="btn-export-gif">Export GIF</button>
+          <button id="btn-export-anim-webp">Export Anim WebP</button>
+        </div>
+        <p id="anim-status" class="muted-note" hidden></p>
+      </div>
+    </section>
+
+    <section class="json-panel">
+      <div class="card json-card">
+        <div class="card-header">
+          <h2>Scene JSON (Live Sync)</h2>
+          <div class="export-group">
+            <button id="btn-copy-json" class="secondary">Copy</button>
+            <button id="btn-download-json" class="secondary">Download</button>
+          </div>
+        </div>
+        <div class="preset-row">
+          <button class="secondary preset-btn" data-preset="solved">Solved</button>
+          <button class="secondary preset-btn" data-preset="partial">Partial U1D3</button>
+          <button class="secondary preset-btn" data-preset="oll">OLL + Arrows</button>
+          <button class="secondary preset-btn" data-preset="net2d">2D Net</button>
+        </div>
+        <div class="code-editor">
+          <pre id="json-gutter" class="json-gutter" aria-hidden="true">1</pre>
+          <textarea id="json-editor" spellcheck="false" wrap="off"></textarea>
+        </div>
+        <p id="json-error" class="error" hidden></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>
+      <strong>rubikviz</strong> —
+      <a href="https://github.com/liquidcatmofu/rubikviz" target="_blank" rel="noopener noreferrer">GitHub</a>
+      · MIT License
+    </span>
+    <span class="footer-deps">
+      Powered by Rust + WebAssembly (<code>wasm-bindgen</code>, <code>tiny-skia</code> [BSD-3-Clause], <code>ttf-parser</code>, <code>serde</code>, <code>gif</code>, <code>image-webp</code> [MIT / Apache-2.0])
+    </span>
+  </footer>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

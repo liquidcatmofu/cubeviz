@@ -69,7 +69,7 @@ pub use svg::{escape_xml, render_svg, render_svg_with_font, write_svg};
 
 #[cfg(feature = "serde")]
 pub use spec::{
-    AnimationSpec, CameraSpec, CubieSpec, LayerAnglesSpec, LayerTurnSpec, PaletteSpec, Patch,
-    PoseSpec, ResolveOptions, ResolvedAnimation, SceneSpec, StateSpec, StickersSpec, StyleSpec,
-    ViewSpec,
+    apply_mask, AnimationSpec, CameraSpec, CubieSpec, LayerAnglesSpec, LayerTurnSpec, PaletteSpec,
+    Patch, PoseSpec, ResolveOptions, ResolvedAnimation, SceneSpec, StateSpec, StickersSpec,
+    StyleSpec, ViewSpec,
 };

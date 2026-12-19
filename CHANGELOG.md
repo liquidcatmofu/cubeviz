@@ -9,6 +9,9 @@
 
 ### Added
 
+- WebAssembly バインディングクレート `rubikviz-wasm`（`renderSvg` / `renderPng` / `renderWebp` / `renderGifAnimation` / `renderWebpAnimation` / `RubikvizRenderer` / `RubikvizSimulator` / `RubikvizAnimator`）および純 Rust GIF89a・ロスレス WebP（静止画・アニメーション）エンコーダを追加
+- インタラクティブなブラウザシミュレーターデモ（`crates/rubikviz-wasm/demo/`：センター色付き操作ボタン・`● Rec` 録画・動画プレイヤー風シークバー・行番号付き双方向 Scene JSON・マスク/背景色/スタイル UI・SVG/PNG/WebP/GIF 書き出し）を追加
+- コアの `CubeState::apply_op` および `apply_mask` を公開 API として追加
 - CLI（`rubikviz-cli`）に `fontdb` ベースのクロスプラットフォームなシステムフォント自動検出・ファミリー名解決（大文字小文字無視）および環境変数 `RUBIKVIZ_FONT` を追加（解決順：`--font` > `style.font` > `RUBIKVIZ_FONT` > システムフォント自動検出）
 - コアの `OutlineFont::parse_index` および `OutlineFont::has_glyph` を追加し、`.ttc`（TrueType Collection）の face index とグリフ存在確認に対応
 

@@ -64,3 +64,8 @@ jobs:
         env:
           RUSTFLAGS: -D warnings
         run: cargo check -p rubikviz --target wasm32-unknown-unknown --all-features
+
+      - name: Build rubikviz-wasm (cdylib)
+        env:
+          RUSTFLAGS: -D warnings
+        run: cargo build --release -p rubikviz-wasm --target wasm32-unknown-unknown

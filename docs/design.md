@@ -34,7 +34,7 @@ rubikviz/
 └── crates/
     ├── rubikviz/                # コアライブラリ（OS・I/O非依存、wasm32対応）
     ├── rubikviz-cli/            # CLIフロントエンド（render / animate、SVG/PNG/GIF/WebP出力、バイナリ名: rubikviz）
-    └── rubikviz-wasm/           # [将来] cdylib + wasm-bindgen の薄いラッパー
+    └── rubikviz-wasm/           # cdylib + wasm-bindgen ラッパー＋ブラウザシミュレーターデモ
 ```
 
 ### コアライブラリ（`rubikviz`）の制約・feature構成
@@ -386,7 +386,7 @@ flowchart LR
 | 5 | 完了 | マスク・注釈（文字・強調・実回転角矢印・バッジ）・フォントパス化（`ttf-parser`） | `<text>` 0個の環境非依存SVG出力をプレビュー確認済み |
 | 6 | 準備完了 | 卒業論文の図の生成・Typst組み込み検証 | 必要機能は実装済み（実論文への組み込みは随時） |
 | 7 | 完了 | CPUラスター描画（`tiny-skia`）・PNG出力・60 FPS 性能測定 | 下記実測で 60 FPS（16.67 ms/frame）を4倍以上の余裕で達成 |
-| 8 | 一部完了 | アニメーション生成（GIF / WebP・`reverse`・JSON `animation`）完了。リアルタイム表示・`rubiks_cube_solver` 連携 / WASM クレートは今後 | `rubikviz animate` による GIF89a / WebP 出力・固定カメラ確認済み |
+| 8 | 一部完了 | アニメーション生成（GIF / WebP・`reverse`・JSON `animation`）および WASM クレート（`rubikviz-wasm` + ブラウザシミュレーターデモ）完了。リアルタイム通信・`rubiks_cube_solver` 連携は今後 | `rubikviz animate` / `rubikviz-wasm` (`wasm32-unknown-unknown` ビルド・ユニットテスト) 確認済み |
 
 ### 60 FPS 性能実測結果（段階7）
 - 計測条件：`cargo run --release -p rubikviz --features "text-path raster" --example bench_raster`、AA ON、毎フレーム部分回転 `U1D3` 角度更新＋矢印（`OutlineFont` 再利用）、SVG/PNGエンコードなし、ウォームアップ100フレーム＋計測1000フレーム。
@@ -410,6 +410,5 @@ flowchart LR
 
 ## 8. 今後の課題（段階8後半）
 
-- リアルタイム表示時の通信プロトコル（TCP / WebSocket / stdin、JSON / CBOR 等）とビューア実装
+- リアルタイム表示時の通信プロトコル（TCP / WebSocket / stdin、JSON / CBOR 等）とネイティブビューア実装
 - `rubiks_cube_solver` とのリアルタイム連携
-- `crates/rubikviz-wasm`（`cdylib` + `wasm-bindgen`）ラッパーの追加

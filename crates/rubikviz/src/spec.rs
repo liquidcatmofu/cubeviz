@@ -750,7 +750,7 @@ fn patch_value_or<T: Clone>(patch: &Patch<T>, default: T) -> T {
     }
 }
 
-fn apply_mask(state: &mut CubeState, name: &str) -> Result<(), Error> {
+pub fn apply_mask(state: &mut CubeState, name: &str) -> Result<(), Error> {
     if name == "oll" {
         // OLL: keep only stickers matching the U-face center color (orientation of last layer).
         let u_color = state.get(Face::U, 4).unwrap_or(Sticker::White);
