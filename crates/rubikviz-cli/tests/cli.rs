@@ -1180,3 +1180,179 @@ fn gif_cumulative_timestamps_preserve_exact_duration() {
     }
     assert_eq!(total_cs, 100, "expected 1000ms (100cs), got {total_cs}cs");
 }
+
+#[test]
+fn render_raw_rgba_and_rgb_formats() {
+    let dir = TempDir::new("render-raw");
+    let scene = dir.write(
+        "scene.json",
+        r##"{
+            "state": { "moves": "R U" },
+            "style": { "width": 40, "height": 30, "background": "#112233" }
+        }"##,
+    );
+
+    // Raw RGBA8 to stdout.
+    let output = rubikviz()
+        .arg("render")
+        .arg(&scene)
+        .arg("--format")
+        .arg("rgba")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout.len(), 40 * 30 * 4);
+    assert_eq!(&output.stdout[..4], &[0x11, 0x22, 0x33, 0xFF]);
+
+    // Raw RGB24 to stdout.
+    let output = rubikviz()
+        .arg("render")
+        .arg(&scene)
+        .arg("--format")
+        .arg("rgb")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(output.stdout.len(), 40 * 30 * 3);
+    assert_eq!(&output.stdout[..3], &[0x11, 0x22, 0x33]);
+
+    // Transparent background yields alpha=0 in RGBA and black in RGB.
+    let output = rubikviz()
+        .arg("render")
+        .arg(&scene)
+        .arg("--background")
+        .arg("transparent")
+        .arg("--format")
+        .arg("rgba")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(&output.stdout[..4], &[0, 0, 0, 0]);
+
+    let output = rubikviz()
+        .arg("render")
+        .arg(&scene)
+        .arg("--background")
+        .arg("transparent")
+        .arg("--format")
+        .arg("rgb")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(&output.stdout[..3], &[0, 0, 0]);
+
+    // Semi-transparent background (#FFFFFF80) composites over black (~128) in RGB.
+    let output = rubikviz()
+        .arg("render")
+        .arg(&scene)
+        .arg("--background")
+        .arg("#FFFFFF80")
+        .arg("--format")
+        .arg("rgb")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(&output.stdout[..3], &[128, 128, 128]);
+}
+
+#[test]
+fn animate_raw_rgba_and_rgb_streams_constant_frame_rate() {
+    let dir = TempDir::new("animate-raw");
+    let scene = dir.write(
+        "scene.json",
+        r##"{"style": {"width": 32, "height": 24, "background": "#224466"}}"##,
+    );
+
+    // 10 fps * (200ms move + 300ms end hold) = 5 frames total.
+    let output = rubikviz()
+        .arg("animate")
+        .arg(&scene)
+        .arg("--moves")
+        .arg("R")
+        .arg("--fps")
+        .arg("10")
+        .arg("--move-ms")
+        .arg("200")
+        .arg("--pause-ms")
+        .arg("0")
+        .arg("--start-hold-ms")
+        .arg("0")
+        .arg("--end-hold-ms")
+        .arg("300")
+        .arg("--format")
+        .arg("rgba")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let frame_bytes = 32 * 24 * 4;
+    assert_eq!(output.stdout.len(), 5 * frame_bytes);
+    assert_eq!(&output.stdout[..4], &[0x22, 0x44, 0x66, 0xFF]);
+    // First frame and last frame differ visually; last 2 hold frames are identical.
+    let first = &output.stdout[0..frame_bytes];
+    let frame3 = &output.stdout[3 * frame_bytes..4 * frame_bytes];
+    let frame4 = &output.stdout[4 * frame_bytes..5 * frame_bytes];
+    assert_ne!(first, frame4);
+    assert_eq!(frame3, frame4);
+
+    // Same timeline in RGB24 written to file.
+    let raw_out = dir.path.join("frames.raw");
+    let output = rubikviz()
+        .arg("animate")
+        .arg(&scene)
+        .arg("--moves")
+        .arg("R")
+        .arg("--fps")
+        .arg("10")
+        .arg("--move-ms")
+        .arg("200")
+        .arg("--pause-ms")
+        .arg("0")
+        .arg("--start-hold-ms")
+        .arg("0")
+        .arg("--end-hold-ms")
+        .arg("300")
+        .arg("--format")
+        .arg("rgb")
+        .arg("-o")
+        .arg(&raw_out)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let rgb_bytes = fs::read(&raw_out).unwrap();
+    assert_eq!(rgb_bytes.len(), 5 * 32 * 24 * 3);
+    assert_eq!(&rgb_bytes[..3], &[0x22, 0x44, 0x66]);
+
+    // A failing raw animation render must not truncate an existing output file.
+    let existing = dir.write("keep.raw", "preserve-me");
+    let output = rubikviz()
+        .arg("animate")
+        .arg(&scene)
+        .arg("--moves")
+        .arg("R")
+        .arg("--background")
+        .arg("not-a-color")
+        .arg("--format")
+        .arg("rgba")
+        .arg("-o")
+        .arg(&existing)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert_eq!(fs::read_to_string(&existing).unwrap(), "preserve-me");
+}

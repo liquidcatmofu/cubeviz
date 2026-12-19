@@ -89,6 +89,11 @@ rubikviz render fig.json --defaults thesis-defaults.json --font ./Inter-Bold.ttf
 rubikviz animate --moves "U1D3 R2L1 F1B3" --fps 30 --move-ms 350 -o demo.webp
 rubikviz animate --moves "R U R' U'" --background "#FFFFFF" -o demo.gif
 
+# 生の RGBA8 / RGB24 出力（ヘッダ・行パディングなし、拡張子自動判定なしのため --format 明示指定。RGB は透過部分を黒背景合成）
+rubikviz render fig.json --format rgba > frame.raw
+rubikviz animate --moves "U1D3 R2L1 F1B3" --fps 60 --background "#FFFFFF" --format rgba \
+  | ffmpeg -f rawvideo -pix_fmt rgba -s 400x400 -r 60 -i - -c:v libx264 -pix_fmt yuv420p demo.mp4
+
 # 開始状態とアニメーション設定を JSON に記述して実行（reverse: true で逆手順再生）
 rubikviz animate solve.json --defaults slide-defaults.json -o solve.webp
 ```

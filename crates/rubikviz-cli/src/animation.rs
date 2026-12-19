@@ -1,5 +1,7 @@
 //! Image and animation encoders for the CLI frontend: GIF89a (pure Rust),
-//! animated WebP, and static WebP.
+//! animated WebP, static WebP, and raw RGBA8 / RGB24 streams.
+
+use std::io::Write;
 
 use rubikviz::{
     build_draw_list_with_outline_font, AnimationTimeline, OutlineFont, Rasterizer, RgbaFrame,
@@ -10,6 +12,8 @@ use rubikviz::{
 pub enum AnimationFormat {
     Gif,
     Webp,
+    Rgba,
+    Rgb,
 }
 
 /// Streaming iterator that yields `(scene, start_frame, end_frame)` runs,
@@ -243,7 +247,96 @@ pub fn encode_still_webp(
     Ok(data.to_vec())
 }
 
-/// Encode `timeline` in the requested animation format.
+fn rgba_to_rgb_into(rgba: &[u8], out: &mut Vec<u8>) {
+    let pixels = rgba.len() / 4;
+    out.clear();
+    out.reserve(pixels * 3);
+    for px in rgba.chunks_exact(4) {
+        let a = px[3];
+        if a == 255 {
+            out.push(px[0]);
+            out.push(px[1]);
+            out.push(px[2]);
+        } else if a == 0 {
+            out.extend_from_slice(&[0, 0, 0]);
+        } else {
+            let a = a as u16;
+            out.push(((px[0] as u16 * a + 127) / 255) as u8);
+            out.push(((px[1] as u16 * a + 127) / 255) as u8);
+            out.push(((px[2] as u16 * a + 127) / 255) as u8);
+        }
+    }
+}
+
+/// Render a single `scene` into raw RGBA8 (`include_alpha = true`) or RGB24
+/// (`include_alpha = false`, semi-transparent pixels composited over black)
+/// bytes with no header or row padding.
+pub fn encode_raw_still(
+    scene: &Scene,
+    outline_font: Option<&OutlineFont<'_>>,
+    include_alpha: bool,
+) -> Result<Vec<u8>, String> {
+    let _ = checked_canvas_dims(scene, u32::MAX, if include_alpha { "RGBA" } else { "RGB" })?;
+    let mut rasterizer = Rasterizer::new();
+    let mut frame = RgbaFrame::new(0, 0);
+    render_scene(scene, &mut rasterizer, &mut frame, outline_font)?;
+    if include_alpha {
+        Ok(frame.data)
+    } else {
+        let mut rgb = Vec::new();
+        rgba_to_rgb_into(&frame.data, &mut rgb);
+        Ok(rgb)
+    }
+}
+
+/// Stream every frame of `timeline` at constant frame rate (`timeline.total_frames()`
+/// frames total) as raw RGBA8 or RGB24 bytes without buffering the whole animation
+/// in memory. `open_writer` is invoked only after canvas dimensions are validated
+/// and the first frame renders successfully, avoiding creating/truncating files on error.
+pub fn write_raw_animation<W: Write, F: FnOnce() -> Result<W, String>>(
+    timeline: &AnimationTimeline,
+    outline_font: Option<&OutlineFont<'_>>,
+    include_alpha: bool,
+    open_writer: F,
+) -> Result<(), String> {
+    let fmt = if include_alpha { "RGBA" } else { "RGB" };
+    let _ = checked_canvas_dims(timeline.base_scene(), u32::MAX, fmt)?;
+    let mut rasterizer = Rasterizer::new();
+    let mut frame = RgbaFrame::new(0, 0);
+    let mut rgb_buf = Vec::new();
+    let mut open = Some(open_writer);
+    let mut writer: Option<W> = None;
+
+    for (scene, start, end) in RunIter::new(timeline) {
+        debug_assert!(end > start);
+        render_scene(&scene, &mut rasterizer, &mut frame, outline_font)?;
+        let out = match writer.as_mut() {
+            Some(w) => w,
+            None => {
+                let make = open.take().expect("open_writer called once");
+                writer = Some(make()?);
+                writer.as_mut().expect("writer initialized")
+            }
+        };
+        let bytes: &[u8] = if include_alpha {
+            &frame.data
+        } else {
+            rgba_to_rgb_into(&frame.data, &mut rgb_buf);
+            &rgb_buf
+        };
+        for _ in start..end {
+            out.write_all(bytes)
+                .map_err(|e| format!("failed to write {fmt} frame: {e}"))?;
+        }
+    }
+    if let Some(mut out) = writer {
+        out.flush()
+            .map_err(|e| format!("failed to flush {fmt} stream: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Encode `timeline` in the requested animation format (GIF / WebP).
 pub fn encode_animation(
     timeline: &AnimationTimeline,
     outline_font: Option<&OutlineFont<'_>>,
@@ -252,5 +345,8 @@ pub fn encode_animation(
     match format {
         AnimationFormat::Gif => encode_gif(timeline, outline_font),
         AnimationFormat::Webp => encode_webp(timeline, outline_font),
+        AnimationFormat::Rgba | AnimationFormat::Rgb => {
+            Err("internal error: raw formats must use write_raw_animation".to_string())
+        }
     }
 }

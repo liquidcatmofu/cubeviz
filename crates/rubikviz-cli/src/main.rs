@@ -1,5 +1,5 @@
-use std::fs;
-use std::io::Write;
+use std::fs::{self, File};
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -11,14 +11,16 @@ use rubikviz::{
 
 mod animation;
 mod font;
-use animation::{encode_animation, encode_still_webp, AnimationFormat};
+use animation::{
+    encode_animation, encode_raw_still, encode_still_webp, write_raw_animation, AnimationFormat,
+};
 use font::{looks_like_font_path, resolve_font};
 
 #[derive(Parser, Debug)]
 #[command(
     name = "rubikviz",
     version,
-    about = "Render Rubik's cube scenes to SVG, PNG, WebP, or GIF"
+    about = "Render Rubik's cube scenes to SVG, PNG, WebP, GIF, or raw RGBA/RGB"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -30,12 +32,16 @@ enum OutputFormat {
     Svg,
     Png,
     Webp,
+    Rgba,
+    Rgb,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum AnimateFormatArg {
     Gif,
     Webp,
+    Rgba,
+    Rgb,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -56,14 +62,14 @@ impl From<EasingArg> for Easing {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
-    /// Render a scene JSON file to SVG, PNG, or WebP
+    /// Render a scene JSON file to SVG, PNG, WebP, or raw RGBA/RGB
     Render {
         /// Input scene JSON file
         input: PathBuf,
         /// Write the rendered image to this file instead of stdout
         #[arg(short = 'o', long = "output", value_name = "OUTPUT")]
         output: Option<PathBuf>,
-        /// Output format (auto-detected from -o extension; defaults to svg)
+        /// Output format (auto-detected from .svg/.png/.webp; pass --format rgba|rgb explicitly for raw pixels)
         #[arg(long = "format", value_enum, value_name = "FORMAT")]
         format: Option<OutputFormat>,
         /// Base default JSON files, applied left to right before the input
@@ -79,7 +85,7 @@ enum Commands {
         #[arg(long = "validate-solvable")]
         validate_solvable: bool,
     },
-    /// Animate a scene JSON with a move sequence and write GIF or animated WebP
+    /// Animate a scene JSON with a move sequence and write GIF, animated WebP, or raw RGBA/RGB
     Animate {
         /// Input scene JSON file (start state); omit to start from defaults/solved
         input: Option<PathBuf>,
@@ -89,10 +95,10 @@ enum Commands {
         /// Play the inverse move sequence (reversed order and opposite turn directions)
         #[arg(long = "reverse")]
         reverse: bool,
-        /// Write the animation to this file (.gif or .webp; defaults to gif on stdout)
+        /// Write the animation to this file (.gif or .webp; pass --format rgba|rgb for raw video streams)
         #[arg(short = 'o', long = "output", value_name = "OUTPUT")]
         output: Option<PathBuf>,
-        /// Output format (auto-detected from -o extension; defaults to gif)
+        /// Output format (auto-detected from .gif/.webp; defaults to gif on stdout; pass --format rgba|rgb for raw)
         #[arg(long = "format", value_enum, value_name = "FORMAT")]
         format: Option<AnimateFormatArg>,
         /// Base default JSON files, applied left to right before the input
@@ -206,6 +212,8 @@ fn run(cli: Cli) -> Result<(), String> {
                     rasterizer.to_png().map_err(|e| e.to_string())?
                 }
                 OutputFormat::Webp => encode_still_webp(&scene, outline_font.as_ref())?,
+                OutputFormat::Rgba => encode_raw_still(&scene, outline_font.as_ref(), true)?,
+                OutputFormat::Rgb => encode_raw_still(&scene, outline_font.as_ref(), false)?,
             };
             write_output(output.as_deref(), &bytes)
         }
@@ -258,6 +266,8 @@ fn run(cli: Cli) -> Result<(), String> {
             let format = match format {
                 Some(AnimateFormatArg::Gif) => AnimationFormat::Gif,
                 Some(AnimateFormatArg::Webp) => AnimationFormat::Webp,
+                Some(AnimateFormatArg::Rgba) => AnimationFormat::Rgba,
+                Some(AnimateFormatArg::Rgb) => AnimationFormat::Rgb,
                 None => detect_animation_format(output.as_deref())?,
             };
 
@@ -296,8 +306,62 @@ fn run(cli: Cli) -> Result<(), String> {
             let timeline =
                 AnimationTimeline::new(scene, &resolved_anim.moves, resolved_anim.config)
                     .map_err(|e| e.to_string())?;
-            let bytes = encode_animation(&timeline, outline_font.as_ref(), format)?;
-            write_output(output.as_deref(), &bytes)
+            match format {
+                AnimationFormat::Rgba | AnimationFormat::Rgb => {
+                    let include_alpha = format == AnimationFormat::Rgba;
+                    match output.as_deref() {
+                        Some(path) => {
+                            let mut tmp_name = path.as_os_str().to_os_string();
+                            tmp_name.push(format!(".tmp.{}", std::process::id()));
+                            let tmp_path = PathBuf::from(tmp_name);
+                            let res = write_raw_animation(
+                                &timeline,
+                                outline_font.as_ref(),
+                                include_alpha,
+                                || {
+                                    if let Some(parent) = path.parent() {
+                                        if !parent.as_os_str().is_empty() {
+                                            fs::create_dir_all(parent).map_err(|e| {
+                                                format!(
+                                                    "failed to create directory {}: {e}",
+                                                    parent.display()
+                                                )
+                                            })?;
+                                        }
+                                    }
+                                    let file = File::create(&tmp_path).map_err(|e| {
+                                        format!("failed to create {}: {e}", path.display())
+                                    })?;
+                                    Ok(BufWriter::new(file))
+                                },
+                            );
+                            match res {
+                                Ok(()) => fs::rename(&tmp_path, path).map_err(|e| {
+                                    let _ = fs::remove_file(&tmp_path);
+                                    format!("failed to write {}: {e}", path.display())
+                                }),
+                                Err(err) => {
+                                    let _ = fs::remove_file(&tmp_path);
+                                    Err(format!("{}: {err}", path.display()))
+                                }
+                            }
+                        }
+                        None => {
+                            let stdout = std::io::stdout();
+                            write_raw_animation(
+                                &timeline,
+                                outline_font.as_ref(),
+                                include_alpha,
+                                || Ok(BufWriter::new(stdout.lock())),
+                            )
+                        }
+                    }
+                }
+                AnimationFormat::Gif | AnimationFormat::Webp => {
+                    let bytes = encode_animation(&timeline, outline_font.as_ref(), format)?;
+                    write_output(output.as_deref(), &bytes)
+                }
+            }
         }
     }
 }
@@ -320,6 +384,9 @@ fn write_output(output: Option<&Path>, bytes: &[u8]) -> Result<(), String> {
             stdout
                 .write_all(bytes)
                 .map_err(|e| format!("failed to write stdout: {e}"))?;
+            stdout
+                .flush()
+                .map_err(|e| format!("failed to flush stdout: {e}"))?;
         }
     }
     Ok(())
@@ -337,7 +404,7 @@ fn detect_animation_format(output: Option<&Path>) -> Result<AnimationFormat, Str
             path.display()
         )),
         None => Err(format!(
-            "cannot infer animation format from {} (no extension); pass --format gif|webp",
+            "cannot infer animation format from {} (no extension); pass --format gif|webp|rgba|rgb",
             path.display()
         )),
     }
@@ -356,7 +423,7 @@ fn detect_format(output: Option<&Path>) -> Result<OutputFormat, String> {
             path.display()
         )),
         None => Err(format!(
-            "cannot infer output format from {} (no extension); pass --format svg|png|webp",
+            "cannot infer output format from {} (no extension); pass --format svg|png|webp|rgba|rgb",
             path.display()
         )),
     }
