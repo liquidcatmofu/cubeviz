@@ -7,9 +7,16 @@
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-19
+
 ### Changed
 
 - **BREAKING**: プロジェクト・クレート・CLI バイナリ名を `cubeviz` / `cubeviz-cli` から `rubikviz` / `rubikviz-cli`（バイナリ名 `rubikviz`）へリネーム（ベンチマーク用環境変数も `RUBIKVIZ_BENCH_FONT` へ変更）
+
+### Fixed
+
+- ベンチマーク（`bench_raster`）および統合テストでのシステムフォント探索を Windows（`%WINDIR%\Fonts` 等）・macOS（`/System/Library/Fonts`, `/Library/Fonts`）に対応
+- ベンチマーク（`bench_raster`）での CPU モデル名取得を Windows（レジストリ `ProcessorNameString`）・macOS（`sysctl -n machdep.cpu.brand_string`）に対応
 
 ## [1.1.0] - 2026-12-19
 
@@ -38,6 +45,7 @@
 - JSON シーン仕様からの静止画生成（`cubeviz render`）、`--defaults` / `extends` による設定継承と 3 状態 `Patch<T>`、GIF89a / アニメーション WebP 書き出し（`cubeviz animate`）を提供する CLI（`cubeviz-cli`）
 - README、サンプルシーン（`docs/examples/`）、設計書（`docs/design.md`）、マルチプラットフォーム CI および自動リリースワークフロー
 
-[unreleased]: https://github.com/liquidcatmofu/rubikviz/compare/v1.1.0...HEAD
+[unreleased]: https://github.com/liquidcatmofu/rubikviz/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/liquidcatmofu/rubikviz/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/liquidcatmofu/rubikviz/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/liquidcatmofu/rubikviz/releases/tag/v1.0.0
