@@ -1,7 +1,7 @@
 //! Stage 7 CPU rasterization benchmark (design.md §7).
 //!
 //! Run with:
-//! `cargo run --release -p cubeviz --features "text-path raster" --example bench_raster`
+//! `cargo run --release -p rubikviz --features "text-path raster" --example bench_raster`
 //!
 //! Measures `build_draw_list_with_outline_font` + direct `tiny-skia`
 //! rasterization into a reused pixmap/frame buffer.  SVG serialization and PNG
@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use cubeviz::{
+use rubikviz::{
     build_draw_list_with_outline_font, Annotation, ArrowDirection, Axis, Face, LayerAngles,
     LayerTurn, OutlineFont, Rasterizer, RgbaFrame, Scene, TextMode,
 };
@@ -20,7 +20,7 @@ const WARMUP_FRAMES: usize = 100;
 const MEASURED_FRAMES: usize = 1000;
 
 fn find_ttf() -> Option<(PathBuf, Vec<u8>)> {
-    if let Ok(custom) = std::env::var("CUBEVIZ_BENCH_FONT") {
+    if let Ok(custom) = std::env::var("RUBIKVIZ_BENCH_FONT") {
         let path = PathBuf::from(custom);
         if let Ok(bytes) = fs::read(&path) {
             if OutlineFont::parse(&bytes).is_ok() {
@@ -139,7 +139,7 @@ fn find_ttf() -> Option<(PathBuf, Vec<u8>)> {
 
 fn make_scene(width: f64, height: f64, with_labels: bool) -> Scene {
     let mut scene = Scene::default();
-    scene.state = cubeviz::CubeState::from_moves("R U R' U'").unwrap();
+    scene.state = rubikviz::CubeState::from_moves("R U R' U'").unwrap();
     scene.style.width = width;
     scene.style.height = height;
     scene.style.background = "#FFFFFF".to_string();
@@ -309,7 +309,7 @@ fn cpu_model() -> String {
 fn main() {
     let font_found = find_ttf();
     let font_bytes = font_found.as_ref().map(|(_, bytes)| bytes.as_slice());
-    println!("cubeviz stage-7 CPU raster benchmark (design.md §7)");
+    println!("rubikviz stage-7 CPU raster benchmark (design.md §7)");
     println!(
         "Warmup: {WARMUP_FRAMES} frames, measured: {MEASURED_FRAMES} frames, anti-alias: ON"
     );
@@ -333,7 +333,7 @@ fn main() {
     println!();
 
     if font_bytes.is_none() {
-        println!("[skip] no system .ttf font found (set CUBEVIZ_BENCH_FONT to specify one); label cases skipped");
+        println!("[skip] no system .ttf font found (set RUBIKVIZ_BENCH_FONT to specify one); label cases skipped");
     }
 
     let mut results = Vec::new();

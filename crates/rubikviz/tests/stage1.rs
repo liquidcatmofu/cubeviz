@@ -1,4 +1,4 @@
-use cubeviz::*;
+use rubikviz::*;
 
 fn sticker_cycle() -> [Sticker; 9] {
     [

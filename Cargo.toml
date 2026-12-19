@@ -1,7 +1,7 @@
 [workspace]
 members = [
-    "crates/cubeviz",
-    "crates/cubeviz-cli",
+    "crates/rubikviz",
+    "crates/rubikviz-cli",
 ]
 resolver = "2"
 

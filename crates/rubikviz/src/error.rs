@@ -71,7 +71,7 @@ impl fmt::Display for Error {
             Error::UnknownMask(name) => write!(f, "unknown mask: {name:?}"),
             Error::TextPathUnsupported => write!(
                 f,
-                "text_mode \"path\" requires the cubeviz \"text-path\" feature"
+                "text_mode \"path\" requires the rubikviz \"text-path\" feature"
             ),
             Error::MissingFont => write!(
                 f,

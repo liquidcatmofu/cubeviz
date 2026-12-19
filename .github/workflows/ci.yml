@@ -31,12 +31,12 @@ jobs:
       - name: Test core (all features)
         env:
           RUSTFLAGS: -D warnings
-        run: cargo test -p cubeviz --all-features
+        run: cargo test -p rubikviz --all-features
 
       - name: Test core (no default features)
         env:
           RUSTFLAGS: -D warnings
-        run: cargo test -p cubeviz --no-default-features
+        run: cargo test -p rubikviz --no-default-features
 
   wasm:
     name: Check wasm32-unknown-unknown
@@ -53,14 +53,14 @@ jobs:
       - name: Check core (default features)
         env:
           RUSTFLAGS: -D warnings
-        run: cargo check -p cubeviz --target wasm32-unknown-unknown
+        run: cargo check -p rubikviz --target wasm32-unknown-unknown
 
       - name: Check core (no default features)
         env:
           RUSTFLAGS: -D warnings
-        run: cargo check -p cubeviz --target wasm32-unknown-unknown --no-default-features
+        run: cargo check -p rubikviz --target wasm32-unknown-unknown --no-default-features
 
       - name: Check core (all features)
         env:
           RUSTFLAGS: -D warnings
-        run: cargo check -p cubeviz --target wasm32-unknown-unknown --all-features
+        run: cargo check -p rubikviz --target wasm32-unknown-unknown --all-features

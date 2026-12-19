@@ -1,15 +1,15 @@
 [package]
-name = "cubeviz-cli"
+name = "rubikviz-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "cubeviz"
+name = "rubikviz"
 path = "src/main.rs"
 
 [dependencies]
-cubeviz = { path = "../cubeviz", features = ["text-path", "raster"] }
+rubikviz = { path = "../rubikviz", features = ["text-path", "raster"] }
 clap = { version = "4", features = ["derive"] }
 gif = "0.14"
 webp-animation = { version = "0.10", features = ["static"] }

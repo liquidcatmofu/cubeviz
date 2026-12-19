@@ -1,4 +1,4 @@
-//! Core, I/O-independent model, rendering pipeline, and SVG backend for cubeviz.
+//! Core, I/O-independent model, rendering pipeline, and SVG backend for rubikviz.
 //!
 //! Stage 1 provides:
 //! - face / color / sticker definitions and the 54-sticker `CubeState`

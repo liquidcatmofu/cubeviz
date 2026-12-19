@@ -1,6 +1,6 @@
 #![cfg(feature = "raster")]
 
-use cubeviz::*;
+use rubikviz::*;
 
 const PNG_SIG: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 

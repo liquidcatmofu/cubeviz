@@ -1,6 +1,6 @@
 #![cfg(feature = "serde")]
 
-use cubeviz::*;
+use rubikviz::*;
 
 fn assert_svg_sane(svg: &str) {
     assert!(svg.starts_with("<svg"), "missing <svg> root: {svg}");

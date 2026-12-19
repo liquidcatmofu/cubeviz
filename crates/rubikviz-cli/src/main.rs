@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use cubeviz::{
+use rubikviz::{
     render_png, render_svg, render_svg_with_font, AnimationTimeline, Easing, Patch, ResolveOptions,
     SceneSpec, TextMode,
 };
@@ -14,7 +14,7 @@ use animation::{encode_animation, encode_still_webp, AnimationFormat};
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "cubeviz",
+    name = "rubikviz",
     version,
     about = "Render Rubik's cube scenes to SVG, PNG, WebP, or GIF"
 )]
@@ -288,7 +288,7 @@ fn run(cli: Cli) -> Result<(), String> {
     }
 }
 
-fn load_font_bytes(scene: &cubeviz::Scene) -> Result<Option<Vec<u8>>, String> {
+fn load_font_bytes(scene: &rubikviz::Scene) -> Result<Option<Vec<u8>>, String> {
     match scene.style.text_mode {
         TextMode::Path => {
             let font_path = scene

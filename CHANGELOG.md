@@ -7,6 +7,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING**: プロジェクト・クレート・CLI バイナリ名を `cubeviz` / `cubeviz-cli` から `rubikviz` / `rubikviz-cli`（バイナリ名 `rubikviz`）へリネーム（ベンチマーク用環境変数も `RUBIKVIZ_BENCH_FONT` へ変更）
+
 ## [1.1.0] - 2026-12-19
 
 ### Added
@@ -34,6 +38,6 @@
 - JSON シーン仕様からの静止画生成（`cubeviz render`）、`--defaults` / `extends` による設定継承と 3 状態 `Patch<T>`、GIF89a / アニメーション WebP 書き出し（`cubeviz animate`）を提供する CLI（`cubeviz-cli`）
 - README、サンプルシーン（`docs/examples/`）、設計書（`docs/design.md`）、マルチプラットフォーム CI および自動リリースワークフロー
 
-[unreleased]: https://github.com/liquidcatmofu/cubeviz/compare/v1.1.0...HEAD
-[1.1.0]: https://github.com/liquidcatmofu/cubeviz/compare/v1.0.0...v1.1.0
-[1.0.0]: https://github.com/liquidcatmofu/cubeviz/releases/tag/v1.0.0
+[unreleased]: https://github.com/liquidcatmofu/rubikviz/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/liquidcatmofu/rubikviz/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/liquidcatmofu/rubikviz/releases/tag/v1.0.0

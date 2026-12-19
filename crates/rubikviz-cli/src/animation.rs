@@ -1,7 +1,7 @@
 //! Image and animation encoders for the CLI frontend: GIF89a (pure Rust),
 //! animated WebP, and static WebP.
 
-use cubeviz::{
+use rubikviz::{
     build_draw_list_with_outline_font, AnimationTimeline, OutlineFont, Rasterizer, RgbaFrame,
     Scene, ViewMode,
 };

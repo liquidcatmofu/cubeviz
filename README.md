@@ -1,4 +1,4 @@
-# cubeviz
+# rubikviz
 
 3×3×3 ルービックキューブの任意の状態を可視化する、軽量な Rust 製描画ライブラリおよび CLI ツールです。  
 GPU や外部ランタイムに依存せず、CPU のみで **SVG / PNG / WebP 静止画** および **GIF / アニメーション WebP** を高速に生成できます。
@@ -15,7 +15,7 @@ GPU や外部ランタイムに依存せず、CPU のみで **SVG / PNG / WebP �
 | <img src="docs/examples/net2d.svg" width="240" alt="2D net layout"> | <img src="docs/examples/simultaneous.webp" width="240" alt="Simultaneous move animation"> |
 | [net2d.json](docs/examples/net2d.json) | [simultaneous.json](docs/examples/simultaneous.json) |
 
-> `arrows.json` と `net2d.json` は `text_mode: "path"` を使用しているため、再生成時は `--font` で `.ttf` / `.otf` ファイルを指定してください（例：`cubeviz render docs/examples/arrows.json --font /path/to/font.ttf -o arrows.svg`）。
+> `arrows.json` と `net2d.json` は `text_mode: "path"` を使用しているため、再生成時は `--font` で `.ttf` / `.otf` ファイルを指定してください（例：`rubikviz render docs/examples/arrows.json --font /path/to/font.ttf -o arrows.svg`）。
 
 ## 主な機能
 
@@ -30,10 +30,10 @@ GPU や外部ランタイムに依存せず、CPU のみで **SVG / PNG / WebP �
 ## 構成
 
 ```text
-cubeviz/
+rubikviz/
 ├── crates/
-│   ├── cubeviz/       # コアライブラリ（OS・I/O非依存、wasm32対応）
-│   └── cubeviz-cli/   # CLIフロントエンド（バイナリ名: cubeviz）
+│   ├── rubikviz/       # コアライブラリ（OS・I/O非依存、wasm32対応）
+│   └── rubikviz-cli/   # CLIフロントエンド（バイナリ名: rubikviz）
 └── docs/
     ├── design.md      # 詳細設計仕様書
     └── examples/      # 生成例JSONおよびSVG/WebP出力
@@ -46,18 +46,18 @@ cubeviz/
 cargo test --workspace
 
 # コアの全featureテスト（serde, text-path, raster）
-cargo test -p cubeviz --all-features
+cargo test -p rubikviz --all-features
 
 # コアの最小ビルド＆テスト確認（外部依存なし）
-cargo test -p cubeviz --no-default-features
+cargo test -p rubikviz --no-default-features
 
 # CLIのリリースビルド
-cargo build --release -p cubeviz-cli
+cargo build --release -p rubikviz-cli
 ```
 
 ## CLI の使い方
 
-### 静止画の生成（`cubeviz render`）
+### 静止画の生成（`rubikviz render`）
 
 最小限の JSON（例：`fig.json`）：
 
@@ -71,25 +71,25 @@ cargo build --release -p cubeviz-cli
 
 ```bash
 # SVG出力（-o 省略時は標準出力）
-cubeviz render fig.json -o fig.svg
+rubikviz render fig.json -o fig.svg
 
 # PNG / WebP 出力（拡張子 .png / .webp から自動判定、または --format png|webp）
-cubeviz render fig.json -o fig.png
-cubeviz render fig.json --background "#FFFFFF" -o fig.webp
+rubikviz render fig.json -o fig.png
+rubikviz render fig.json --background "#FFFFFF" -o fig.webp
 
 # 共通デフォルト適用＋フォント指定＋物理的成立性チェック（state.cubie対象）
-cubeviz render fig.json --defaults thesis-defaults.json --font ./Inter-Bold.ttf --validate-solvable -o fig.svg
+rubikviz render fig.json --defaults thesis-defaults.json --font ./Inter-Bold.ttf --validate-solvable -o fig.svg
 ```
 
-### アニメーションの生成（`cubeviz animate`）
+### アニメーションの生成（`rubikviz animate`）
 
 ```bash
 # 完成状態から手順を WebP / GIF として出力（--background で背景色の上書きも可能）
-cubeviz animate --moves "U1D3 R2L1 F1B3" --fps 30 --move-ms 350 -o demo.webp
-cubeviz animate --moves "R U R' U'" --background "#FFFFFF" -o demo.gif
+rubikviz animate --moves "U1D3 R2L1 F1B3" --fps 30 --move-ms 350 -o demo.webp
+rubikviz animate --moves "R U R' U'" --background "#FFFFFF" -o demo.gif
 
 # 開始状態とアニメーション設定を JSON に記述して実行（reverse: true で逆手順再生）
-cubeviz animate solve.json --defaults slide-defaults.json -o solve.webp
+rubikviz animate solve.json --defaults slide-defaults.json -o solve.webp
 ```
 
 JSON での `animation` 設定例（`solve.json`）：
@@ -113,17 +113,17 @@ JSON での `animation` 設定例（`solve.json`）：
 
 ## ライブラリとしての利用
 
-`crates/cubeviz` は OS・ファイル I/O 非依存で、構造体を直接渡して SVG / RGBA / PNG を生成できます。
+`crates/rubikviz` は OS・ファイル I/O 非依存で、構造体を直接渡して SVG / RGBA / PNG を生成できます。
 
 ```rust
-use cubeviz::{render_svg, CubeState, Scene};
+use rubikviz::{render_svg, CubeState, Scene};
 
 let mut scene = Scene::default();
 scene.state = CubeState::from_moves("R U R' U'")?;
 let svg: String = render_svg(&scene)?;
 ```
 
-### Feature Flags（`cubeviz`）
+### Feature Flags（`rubikviz`）
 
 | Feature | デフォルト | 内容 |
 | --- | :---: | --- |
@@ -134,7 +134,7 @@ let svg: String = render_svg(&scene)?;
 ## 性能（CPU ラスターベンチマーク）
 
 ```bash
-cargo run --release -p cubeviz --features "text-path raster" --example bench_raster
+cargo run --release -p rubikviz --features "text-path raster" --example bench_raster
 ```
 
 `--release` / AA ON / 部分回転 `U1D3`＋矢印＋パス化ラベル（`OutlineFont` 再利用）の条件で、3 OS すべてで 60 FPS（16.67 ms/frame）を大きく上回る性能を確認しています：

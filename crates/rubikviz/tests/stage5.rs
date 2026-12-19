@@ -3,7 +3,7 @@ use std::fs;
 #[cfg(feature = "text-path")]
 use std::path::{Path, PathBuf};
 
-use cubeviz::*;
+use rubikviz::*;
 
 fn assert_svg_sane(svg: &str) {
     assert!(svg.starts_with("<svg"), "missing <svg> root: {svg}");

@@ -12,7 +12,7 @@ impl TempDir {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let id = NEXT.fetch_add(1, Ordering::SeqCst);
         let path =
-            std::env::temp_dir().join(format!("cubeviz-cli-{}-{}-{}", std::process::id(), tag, id));
+            std::env::temp_dir().join(format!("rubikviz-cli-{}-{}-{}", std::process::id(), tag, id));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         Self { path }
@@ -34,8 +34,8 @@ impl Drop for TempDir {
     }
 }
 
-fn cubeviz() -> Command {
-    Command::new(env!("CARGO_BIN_EXE_cubeviz"))
+fn rubikviz() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_rubikviz"))
 }
 
 fn assert_svg_sane(svg: &str) {
@@ -80,7 +80,7 @@ fn defaults_extends_and_body_priority_render_to_file() {
     );
     let out = dir.path.join("fig.svg");
 
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("render")
         .arg(&fig)
         .arg("--defaults")
@@ -131,7 +131,7 @@ fn multiple_defaults_apply_left_to_right_and_stdout_is_used_without_output() {
     );
     let input = dir.write("input.json", r#"{"state":{"moves":"F"}}"#);
 
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("render")
         .arg(&input)
         .arg("--defaults")
@@ -156,7 +156,7 @@ fn multiple_defaults_apply_left_to_right_and_stdout_is_used_without_output() {
 fn circular_extends_is_detected() {
     let dir = TempDir::new("cycle");
     let self_ref = dir.write("self.json", r#"{"extends":"./self.json"}"#);
-    let output = cubeviz().arg("render").arg(&self_ref).output().unwrap();
+    let output = rubikviz().arg("render").arg(&self_ref).output().unwrap();
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -167,7 +167,7 @@ fn circular_extends_is_detected() {
 
     let a = dir.write("a.json", r#"{"extends":"./b.json"}"#);
     dir.write("b.json", r#"{"extends":"./a.json"}"#);
-    let output = cubeviz().arg("render").arg(&a).output().unwrap();
+    let output = rubikviz().arg("render").arg(&a).output().unwrap();
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -184,7 +184,7 @@ fn circular_extends_is_detected() {
 fn invalid_json_reports_failure() {
     let dir = TempDir::new("invalid");
     let bad = dir.write("bad.json", r#"{"unknown_field": 1}"#);
-    let output = cubeviz().arg("render").arg(&bad).output().unwrap();
+    let output = rubikviz().arg("render").arg(&bad).output().unwrap();
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("unknown field"), "stderr: {stderr}");
@@ -215,7 +215,7 @@ fn validate_solvable_rejects_unsolvable_cubie() {
     );
 
     // Without the flag the structurally valid but unsolvable state renders.
-    let output = cubeviz().arg("render").arg(&twisted).output().unwrap();
+    let output = rubikviz().arg("render").arg(&twisted).output().unwrap();
     assert!(
         output.status.success(),
         "stderr: {}",
@@ -223,7 +223,7 @@ fn validate_solvable_rejects_unsolvable_cubie() {
     );
 
     // With --validate-solvable the twisted corner is rejected.
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("render")
         .arg(&twisted)
         .arg("--validate-solvable")
@@ -234,7 +234,7 @@ fn validate_solvable_rejects_unsolvable_cubie() {
     assert!(stderr.contains("solvable"), "stderr: {stderr}");
 
     // A solvable cubie still succeeds with --validate-solvable.
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("render")
         .arg(&valid)
         .arg("--validate-solvable")
@@ -254,7 +254,7 @@ fn path_text_mode_without_font_is_an_error() {
         "scene.json",
         r#"{"style":{"text_mode":"path"},"annotations":[{"type":"label","face":"U","index":4,"text":"U"}]}"#,
     );
-    let output = cubeviz().arg("render").arg(&scene).output().unwrap();
+    let output = rubikviz().arg("render").arg(&scene).output().unwrap();
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("font"), "stderr: {stderr}");
@@ -356,7 +356,7 @@ fn path_text_mode_with_font_renders_outlines() {
         "scene.json",
         r#"{"style":{"text_mode":"path"},"annotations":[{"type":"label","face":"U","index":4,"text":"U"}]}"#,
     );
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("render")
         .arg(&scene)
         .arg("--font")
@@ -384,7 +384,7 @@ fn render_png_by_extension_and_format_flag() {
 
     // Auto-detect PNG from the -o extension.
     let out = dir.path.join("out.png");
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("render")
         .arg(&scene)
         .arg("-o")
@@ -405,7 +405,7 @@ fn render_png_by_extension_and_format_flag() {
 
     // Explicit --format png overrides a non-.png output extension.
     let forced = dir.path.join("forced.bin");
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("render")
         .arg(&scene)
         .arg("--format")
@@ -424,7 +424,7 @@ fn render_png_by_extension_and_format_flag() {
 
     // Explicit --format svg overrides a .png extension.
     let svg_out = dir.path.join("forced.png");
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("render")
         .arg(&scene)
         .arg("--format")
@@ -471,7 +471,7 @@ fn render_webp_by_extension_and_format_flag() {
     let out = dir.path.join("out.webp");
 
     // Auto-detected from .webp extension.
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("render")
         .arg(&scene)
         .arg("-o")
@@ -504,7 +504,7 @@ fn render_webp_by_extension_and_format_flag() {
 
     // Explicit --format webp overrides a non-.webp extension.
     let forced = dir.path.join("forced.bin");
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("render")
         .arg(&scene)
         .arg("--format")
@@ -523,7 +523,7 @@ fn render_webp_by_extension_and_format_flag() {
     assert!(!forced_chunks.contains(b"ANIM"));
 
     // Explicit --format webp to stdout.
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("render")
         .arg(&scene)
         .arg("--format")
@@ -555,7 +555,7 @@ fn background_flag_overrides_scene_style_in_render_and_animate() {
     );
 
     // SVG: --background "#123456" overrides both --defaults and scene JSON.
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("render")
         .arg(&scene)
         .arg("--defaults")
@@ -581,7 +581,7 @@ fn background_flag_overrides_scene_style_in_render_and_animate() {
         "white.json",
         r##"{ "style": { "width": 64, "height": 64, "background": "#FFFFFF" } }"##,
     );
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("render")
         .arg(&white_scene)
         .arg("--background")
@@ -597,7 +597,7 @@ fn background_flag_overrides_scene_style_in_render_and_animate() {
 
     // Still WebP: --background "#112233" renders exact RGB pixels in corner.
     let webp_out = dir.path.join("bg.webp");
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("render")
         .arg(&scene)
         .arg("--defaults")
@@ -621,7 +621,7 @@ fn background_flag_overrides_scene_style_in_render_and_animate() {
 
     // Invalid background color fails cleanly on raster output.
     let bad_out = dir.path.join("bad.webp");
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("render")
         .arg(&scene)
         .arg("--defaults")
@@ -636,7 +636,7 @@ fn background_flag_overrides_scene_style_in_render_and_animate() {
 
     // Animate: --background "#FFFFFF" actually fills decoded GIF background pixels.
     let gif_out = dir.path.join("bg.gif");
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("animate")
         .arg(&scene)
         .arg("--defaults")
@@ -684,7 +684,7 @@ fn animate_produces_gif89a_with_expected_dimensions_and_loop() {
     );
     let out = dir.path.join("anim.gif");
 
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("animate")
         .arg(&scene)
         .arg("--defaults")
@@ -756,7 +756,7 @@ fn animate_webp_produces_riff_webp_animation_header() {
     );
     let out = dir.path.join("anim.webp");
 
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("animate")
         .arg(&scene)
         .arg("--moves")
@@ -796,7 +796,7 @@ fn animate_webp_produces_riff_webp_animation_header() {
 fn animate_without_input_and_with_transparent_background() {
     let dir = TempDir::new("animate-no-input");
     let out = dir.path.join("solved.gif");
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("animate")
         .arg("--moves")
         .arg("R M' x")
@@ -839,7 +839,7 @@ fn animate_without_input_and_with_transparent_background() {
 fn animate_rejects_invalid_moves_and_unknown_extension() {
     let dir = TempDir::new("animate-errors");
     let out = dir.path.join("out.gif");
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("animate")
         .arg("--moves")
         .arg("R Z")
@@ -852,7 +852,7 @@ fn animate_rejects_invalid_moves_and_unknown_extension() {
     assert!(stderr.contains("move token"), "stderr: {stderr}");
 
     let bad_ext = dir.path.join("out.bin");
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("animate")
         .arg("--moves")
         .arg("R")
@@ -884,7 +884,7 @@ fn animate_reads_animation_section_from_json_and_supports_reverse() {
     );
     let out = dir.path.join("solve.gif");
 
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("animate")
         .arg(&scene)
         .arg("--defaults")
@@ -913,7 +913,7 @@ fn multilevel_defaults_plus_extends_preserves_null_clear() {
     );
     let out = dir.path.join("out.svg");
 
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("render")
         .arg(&child)
         .arg("--defaults")
@@ -941,7 +941,7 @@ fn gif_cumulative_timestamps_preserve_exact_duration() {
         r##"{"style": {"width": 64, "height": 64, "background": "#FFFFFF"}}"##,
     );
     let out = dir.path.join("exact.gif");
-    let output = cubeviz()
+    let output = rubikviz()
         .arg("animate")
         .arg(&scene)
         .arg("--moves")

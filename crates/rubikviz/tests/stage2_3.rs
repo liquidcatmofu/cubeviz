@@ -1,4 +1,4 @@
-use cubeviz::*;
+use rubikviz::*;
 
 fn sticker_fill_sequence(draw: &DrawList) -> Vec<String> {
     draw.commands

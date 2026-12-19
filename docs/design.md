@@ -1,4 +1,4 @@
-# cubeviz 設計仕様書
+# rubikviz 設計仕様書
 
 ## 1. 目的・基本仕様
 
@@ -24,7 +24,7 @@
 CLIおよび将来のWASM・リアルタイムビューアをすべて「コアライブラリを利用するフロントエンド」として分離する。
 
 ```text
-cubeviz/
+rubikviz/
 ├── Cargo.toml                  # workspace定義
 ├── LICENSE                     # MIT License
 ├── README.md                   # 使い方・生成例
@@ -32,20 +32,20 @@ cubeviz/
 │   ├── design.md               # 本設計書
 │   └── examples/               # 生成例JSONおよびSVG/WebP出力
 └── crates/
-    ├── cubeviz/                # コアライブラリ（OS・I/O非依存、wasm32対応）
-    ├── cubeviz-cli/            # CLIフロントエンド（render / animate、SVG/PNG/GIF/WebP出力、バイナリ名: cubeviz）
-    └── cubeviz-wasm/           # [将来] cdylib + wasm-bindgen の薄いラッパー
+    ├── rubikviz/                # コアライブラリ（OS・I/O非依存、wasm32対応）
+    ├── rubikviz-cli/            # CLIフロントエンド（render / animate、SVG/PNG/GIF/WebP出力、バイナリ名: rubikviz）
+    └── rubikviz-wasm/           # [将来] cdylib + wasm-bindgen の薄いラッパー
 ```
 
-### コアライブラリ（`cubeviz`）の制約・feature構成
+### コアライブラリ（`rubikviz`）の制約・feature構成
 - `std::fs` や `std::time::Instant`、スレッドなどOS依存機能を持ち込まない。
 - 入出力は構造体・`&str`・`String`・`impl Write`・バイト列で行い、ファイルパスに依存しない。
-- `cubeviz-cli` の実行ファイル名は `[[bin]] name = "cubeviz"` とする。
+- `rubikviz-cli` の実行ファイル名は `[[bin]] name = "rubikviz"` とする。
 - **feature構成**：
   - `serde`（デフォルト有効）：`SceneSpec` のJSONデシリアライズ／シリアライズ
   - `text-path`（オプショナル、CLIでは有効）：`ttf-parser` によるフォントのアウトライン（`<path>`）化
   - `raster`（オプショナル、CLIでは有効）：`tiny-skia` によるCPUラスタライズ（RGBA8 / PNG）
-- コアは `cargo check -p cubeviz --target wasm32-unknown-unknown`（デフォルトおよび `--features text-path`）が通る状態を維持する。
+- コアは `cargo check -p rubikviz --target wasm32-unknown-unknown`（デフォルトおよび `--features text-path`）が通る状態を維持する。
 
 ### フォント供給とテキスト出力方式
 - テキスト出力は `style.text_mode` により以下の2方式を切り替え可能とする：
@@ -281,10 +281,10 @@ flowchart LR
   - `state` の初期状態（`cubie` vs `stickers`）は排他グループとして扱い、同一JSON内では `Set` 同士の同時指定のみエラーとする（`null` による `Clear` と別メンバーの `Set` の併用は許可）。マージ時に子が一方を指定したら親の初期状態グループごと置換する。
   - `pose` の表現形式（`up/front` vs `quat` vs `euler_deg`）も同様に排他グループ単位で置換する（`up/front` 同士はフィールド単位マージ）。
 - **コアとCLIの責務分離**：
-  - `cubeviz`（コア）：ファイルI/Oを持たず、`SceneSpec` 同士のディープマージと `Scene` への解決ロジックのみを提供する。
-  - `cubeviz-cli`（CLI）：ファイル読み込み、相対パス解決、循環参照チェックを担当する。
+  - `rubikviz`（コア）：ファイルI/Oを持たず、`SceneSpec` 同士のディープマージと `Scene` への解決ロジックのみを提供する。
+  - `rubikviz-cli`（CLI）：ファイル読み込み、相対パス解決、循環参照チェックを担当する。
 - **指定方法と優先順位（後勝ち）**：
-  1. **CLIオプション**：`cubeviz render fig01.json --defaults thesis-defaults.json -o fig01.svg`（複数指定時は左から順に適用）
+  1. **CLIオプション**：`rubikviz render fig01.json --defaults thesis-defaults.json -o fig01.svg`（複数指定時は左から順に適用）
   2. **JSON内の `extends`**：単一文字列 `"extends": "./thesis-defaults.json"`（記述元ファイルからの相対パス解決、循環参照はエラー）
   ```text
   組み込みデフォルト < CLI --defaults < JSON内の extends（親→子） < 個別JSON本体 < CLI明示上書き（--font / --background 等）
@@ -301,8 +301,8 @@ flowchart LR
    - `"f2l"`：D面（9枚）＋下2段側面（24枚）を保持
    - `"cross"`：D面十字（5枚）＋隣接する下段中央側面（4枚）を保持
 
-### `animation` セクション（`cubeviz animate`）
-- `SceneSpec` にオプショナルな `animation` オブジェクト（`moves`, `reverse`, `fps`, `move_ms`, `pause_ms`, `start_hold_ms`, `end_hold_ms`, `easing`）を記述でき、`cubeviz render` では無視されるため1つのJSONから静止画・アニメーション双方を生成可能。
+### `animation` セクション（`rubikviz animate`）
+- `SceneSpec` にオプショナルな `animation` オブジェクト（`moves`, `reverse`, `fps`, `move_ms`, `pause_ms`, `start_hold_ms`, `end_hold_ms`, `easing`）を記述でき、`rubikviz render` では無視されるため1つのJSONから静止画・アニメーション双方を生成可能。
 - CLIオプション（`--moves`, `--reverse`, `--fps` 等）が指定された場合はJSONの値を上書きする。GIF/WebPエンコード時は連続する同一静止フレームを1枚に統合し、表示時間を合算してファイルサイズを抑える。
 
 ### 検証の分離（構造検証 vs 物理的成立性検証）
@@ -382,14 +382,14 @@ flowchart LR
 | 1 | 完了 | Workspace構築・データモデル・座標系・状態操作（回転記号・`cp/co/ep/eo`） | `rubik_cube_core` 全45手および `solver`↔`row_major` 往復変換テスト通過 |
 | 2 | 完了 | 3D形状生成・座標投影・BSP遮蔽ソート（平行/透視）・展開図レイアウト | 2D描画命令列＋境界視点（0°/90°/負角/真横/分離平面上）テスト通過 |
 | 3 | 完了 | SVGバックエンド | 完成・スクランブル・部分回転状態のSVG出力をプレビュー確認済み |
-| 4 | 完了 | JSON入出力（`Patch<T>` マージ・`extends`・`--defaults`）・CLI（`cubeviz render`） | 共有デフォルト＋個別JSONからのSVG生成・循環検知テスト通過 |
+| 4 | 完了 | JSON入出力（`Patch<T>` マージ・`extends`・`--defaults`）・CLI（`rubikviz render`） | 共有デフォルト＋個別JSONからのSVG生成・循環検知テスト通過 |
 | 5 | 完了 | マスク・注釈（文字・強調・実回転角矢印・バッジ）・フォントパス化（`ttf-parser`） | `<text>` 0個の環境非依存SVG出力をプレビュー確認済み |
 | 6 | 準備完了 | 卒業論文の図の生成・Typst組み込み検証 | 必要機能は実装済み（実論文への組み込みは随時） |
 | 7 | 完了 | CPUラスター描画（`tiny-skia`）・PNG出力・60 FPS 性能測定 | 下記実測で 60 FPS（16.67 ms/frame）を4倍以上の余裕で達成 |
-| 8 | 一部完了 | アニメーション生成（GIF / WebP・`reverse`・JSON `animation`）完了。リアルタイム表示・`rubiks_cube_solver` 連携 / WASM クレートは今後 | `cubeviz animate` による GIF89a / WebP 出力・固定カメラ確認済み |
+| 8 | 一部完了 | アニメーション生成（GIF / WebP・`reverse`・JSON `animation`）完了。リアルタイム表示・`rubiks_cube_solver` 連携 / WASM クレートは今後 | `rubikviz animate` による GIF89a / WebP 出力・固定カメラ確認済み |
 
 ### 60 FPS 性能実測結果（段階7）
-- 計測条件：`cargo run --release -p cubeviz --features "text-path raster" --example bench_raster`、AA ON、毎フレーム部分回転 `U1D3` 角度更新＋矢印（`OutlineFont` 再利用）、SVG/PNGエンコードなし、ウォームアップ100フレーム＋計測1000フレーム。
+- 計測条件：`cargo run --release -p rubikviz --features "text-path raster" --example bench_raster`、AA ON、毎フレーム部分回転 `U1D3` 角度更新＋矢印（`OutlineFont` 再利用）、SVG/PNGエンコードなし、ウォームアップ100フレーム＋計測1000フレーム。
 
 | 環境 | ケース | 平均 (ms) | p95 (ms) | FPS | 60 FPS目標 (≤16.67ms) |
 | --- | --- | ---: | ---: | ---: | :---: |
@@ -412,4 +412,4 @@ flowchart LR
 
 - リアルタイム表示時の通信プロトコル（TCP / WebSocket / stdin、JSON / CBOR 等）とビューア実装
 - `rubiks_cube_solver` とのリアルタイム連携
-- `crates/cubeviz-wasm`（`cdylib` + `wasm-bindgen`）ラッパーの追加
+- `crates/rubikviz-wasm`（`cdylib` + `wasm-bindgen`）ラッパーの追加

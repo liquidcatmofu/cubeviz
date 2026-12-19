@@ -1,4 +1,4 @@
-use cubeviz::*;
+use rubikviz::*;
 
 fn assert_close(a: f64, b: f64, eps: f64) {
     assert!((a - b).abs() <= eps, "expected {b}, got {a}");
