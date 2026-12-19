@@ -1,0 +1,68 @@
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+      - "crates/rubikviz/**"
+      - "crates/rubikviz-wasm/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build WASM simulator
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build rubikviz-wasm (release)
+        run: cargo build --release -p rubikviz-wasm --target wasm32-unknown-unknown
+
+      - name: Install matching wasm-bindgen-cli and generate JS/WASM bindings
+        shell: bash
+        run: |
+          WBG_VER=$(cargo metadata --format-version 1 | python3 -c 'import json,sys; pkgs=json.load(sys.stdin)["packages"]; print(next(p["version"] for p in pkgs if p["name"]=="wasm-bindgen"))')
+          echo "Using wasm-bindgen ${WBG_VER}"
+          curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WBG_VER}/wasm-bindgen-${WBG_VER}-x86_64-unknown-linux-musl.tar.gz" \
+            | tar -xz --strip-components=1 -C "${HOME}/.cargo/bin" "wasm-bindgen-${WBG_VER}-x86_64-unknown-linux-musl/wasm-bindgen"
+          wasm-bindgen \
+            --target web \
+            --out-dir crates/rubikviz-wasm/demo/pkg \
+            target/wasm32-unknown-unknown/release/rubikviz_wasm.wasm
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: crates/rubikviz-wasm/demo
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,7 +1,9 @@
 # rubikviz
 
-3×3×3 ルービックキューブの任意の状態を可視化する、軽量な Rust 製描画ライブラリおよび CLI ツールです。  
+3×3×3 ルービックキューブの任意の状態を可視化する、軽量な Rust 製描画ライブラリおよび CLI / WebAssembly ツールです。  
 GPU や外部ランタイムに依存せず、CPU のみで **SVG / PNG / WebP 静止画** および **GIF / アニメーション WebP** を高速に生成できます。
+
+**Live Demo (WASM シミュレーター)**: https://liquidcatmofu.github.io/rubikviz/
 
 ## 生成例
 
@@ -138,6 +140,10 @@ let svg: String = render_svg(&scene)?;
 | `raster` | OFF | `tiny-skia` による CPU ラスタライズ（`render_rgba` / `render_png` / `Rasterizer`） |
 
 ## WebAssembly / ブラウザシミュレーター（`rubikviz-wasm`）
+
+公開デモ：**https://liquidcatmofu.github.io/rubikviz/**
+
+ローカルでビルドして試す場合：
 
 ```bash
 # wasm32 ターゲットと wasm-bindgen-cli（Cargo.toml の wasm-bindgen バージョンに合わせてインストール）を用意してビルド
