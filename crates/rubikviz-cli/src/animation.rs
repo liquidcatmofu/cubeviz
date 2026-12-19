@@ -117,15 +117,11 @@ fn frame_milliseconds(frame: usize, fps: u32) -> u64 {
 /// duration stays accurate.
 pub fn encode_gif(
     timeline: &AnimationTimeline,
-    font_bytes: Option<&[u8]>,
+    outline_font: Option<&OutlineFont<'_>>,
 ) -> Result<Vec<u8>, String> {
     let (width, height) = checked_canvas_dims(timeline.base_scene(), u16::MAX as u32, "GIF")?;
     let (gw, gh) = (width as u16, height as u16);
     let fps = timeline.fps();
-    let parsed_font = font_bytes
-        .map(OutlineFont::parse)
-        .transpose()
-        .map_err(|e| e.to_string())?;
 
     let mut rasterizer = Rasterizer::new();
     let mut frame = RgbaFrame::new(0, 0);
@@ -140,7 +136,7 @@ pub fn encode_gif(
             .map_err(|e| format!("GIF repeat configuration failed: {e}"))?;
 
         for (run_idx, (scene, _start, end)) in RunIter::new(timeline).enumerate() {
-            render_scene(&scene, &mut rasterizer, &mut frame, parsed_font.as_ref())?;
+            render_scene(&scene, &mut rasterizer, &mut frame, outline_font)?;
             let target_cs = frame_centiseconds(end, fps);
             let mut remaining_cs = target_cs.saturating_sub(written_cs).max(1);
             written_cs += remaining_cs;
@@ -172,15 +168,11 @@ pub fn encode_gif(
 /// looping animated WebP byte stream using cumulative timestamps.
 pub fn encode_webp(
     timeline: &AnimationTimeline,
-    font_bytes: Option<&[u8]>,
+    outline_font: Option<&OutlineFont<'_>>,
 ) -> Result<Vec<u8>, String> {
     // WebP canvas limit is 16383x16383.
     let (width, height) = checked_canvas_dims(timeline.base_scene(), 16383, "WebP")?;
     let fps = timeline.fps();
-    let parsed_font = font_bytes
-        .map(OutlineFont::parse)
-        .transpose()
-        .map_err(|e| e.to_string())?;
 
     let mut rasterizer = Rasterizer::new();
     let mut frame = RgbaFrame::new(0, 0);
@@ -196,7 +188,7 @@ pub fn encode_webp(
 
     let mut prev_ts: i64 = -1;
     for (run_idx, (scene, start, _end)) in RunIter::new(timeline).enumerate() {
-        render_scene(&scene, &mut rasterizer, &mut frame, parsed_font.as_ref())?;
+        render_scene(&scene, &mut rasterizer, &mut frame, outline_font)?;
         let mut ts = frame_milliseconds(start, fps) as i64;
         if ts <= prev_ts {
             ts = prev_ts + 1;
@@ -222,17 +214,16 @@ pub fn encode_webp(
 }
 
 /// Render a single `scene` and encode it as a static WebP byte stream.
-pub fn encode_still_webp(scene: &Scene, font_bytes: Option<&[u8]>) -> Result<Vec<u8>, String> {
+pub fn encode_still_webp(
+    scene: &Scene,
+    outline_font: Option<&OutlineFont<'_>>,
+) -> Result<Vec<u8>, String> {
     // WebP canvas limit is 16383x16383.
     let (width, height) = checked_canvas_dims(scene, 16383, "WebP")?;
-    let parsed_font = font_bytes
-        .map(OutlineFont::parse)
-        .transpose()
-        .map_err(|e| e.to_string())?;
 
     let mut rasterizer = Rasterizer::new();
     let mut frame = RgbaFrame::new(0, 0);
-    render_scene(scene, &mut rasterizer, &mut frame, parsed_font.as_ref())?;
+    render_scene(scene, &mut rasterizer, &mut frame, outline_font)?;
 
     let options = webp_animation::EncoderOptions {
         encoding_config: Some(webp_animation::EncodingConfig {
@@ -255,11 +246,11 @@ pub fn encode_still_webp(scene: &Scene, font_bytes: Option<&[u8]>) -> Result<Vec
 /// Encode `timeline` in the requested animation format.
 pub fn encode_animation(
     timeline: &AnimationTimeline,
-    font_bytes: Option<&[u8]>,
+    outline_font: Option<&OutlineFont<'_>>,
     format: AnimationFormat,
 ) -> Result<Vec<u8>, String> {
     match format {
-        AnimationFormat::Gif => encode_gif(timeline, font_bytes),
-        AnimationFormat::Webp => encode_webp(timeline, font_bytes),
+        AnimationFormat::Gif => encode_gif(timeline, outline_font),
+        AnimationFormat::Webp => encode_webp(timeline, outline_font),
     }
 }

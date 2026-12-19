@@ -11,5 +11,6 @@ path = "src/main.rs"
 [dependencies]
 rubikviz = { path = "../rubikviz", features = ["text-path", "raster"] }
 clap = { version = "4", features = ["derive"] }
+fontdb = "0.23"
 gif = "0.14"
 webp-animation = { version = "0.10", features = ["static"] }

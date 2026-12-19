@@ -20,11 +20,13 @@ const WARMUP_FRAMES: usize = 100;
 const MEASURED_FRAMES: usize = 1000;
 
 fn find_ttf() -> Option<(PathBuf, Vec<u8>)> {
-    if let Ok(custom) = std::env::var("RUBIKVIZ_BENCH_FONT") {
-        let path = PathBuf::from(custom);
-        if let Ok(bytes) = fs::read(&path) {
-            if OutlineFont::parse(&bytes).is_ok() {
-                return Some((path, bytes));
+    for var in ["RUBIKVIZ_BENCH_FONT", "RUBIKVIZ_FONT"] {
+        if let Ok(custom) = std::env::var(var) {
+            let path = PathBuf::from(custom);
+            if let Ok(bytes) = fs::read(&path) {
+                if OutlineFont::parse(&bytes).is_ok() {
+                    return Some((path, bytes));
+                }
             }
         }
     }

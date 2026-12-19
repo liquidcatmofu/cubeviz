@@ -98,7 +98,12 @@ pub struct OutlineFont<'a> {
 impl<'a> OutlineFont<'a> {
     /// Parse font bytes (face index 0).
     pub fn parse(font_bytes: &'a [u8]) -> Result<Self, Error> {
-        let face = ttf_parser::Face::parse(font_bytes, 0)
+        Self::parse_index(font_bytes, 0)
+    }
+
+    /// Parse font bytes at a specific face index (for `.ttc` TrueType Collections).
+    pub fn parse_index(font_bytes: &'a [u8], face_index: u32) -> Result<Self, Error> {
+        let face = ttf_parser::Face::parse(font_bytes, face_index)
             .map_err(|e| Error::InvalidFont(e.to_string()))?;
         let units_per_em = face.units_per_em() as f64;
         if !units_per_em.is_finite() || units_per_em <= 0.0 {
@@ -110,6 +115,11 @@ impl<'a> OutlineFont<'a> {
             face,
             units_per_em,
         })
+    }
+
+    /// Return `true` if this font face contains a glyph for `ch`.
+    pub fn has_glyph(&self, ch: char) -> bool {
+        self.face.glyph_index(ch).is_some()
     }
 
     /// Outline simple horizontal text and center it on `(x, y)` using the

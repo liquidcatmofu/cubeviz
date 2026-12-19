@@ -15,7 +15,7 @@ GPU や外部ランタイムに依存せず、CPU のみで **SVG / PNG / WebP �
 | <img src="docs/examples/net2d.svg" width="240" alt="2D net layout"> | <img src="docs/examples/simultaneous.webp" width="240" alt="Simultaneous move animation"> |
 | [net2d.json](docs/examples/net2d.json) | [simultaneous.json](docs/examples/simultaneous.json) |
 
-> `arrows.json` と `net2d.json` は `text_mode: "path"` を使用しているため、再生成時は `--font` で `.ttf` / `.otf` ファイルを指定してください（例：`rubikviz render docs/examples/arrows.json --font /path/to/font.ttf -o arrows.svg`）。
+> `arrows.json` と `net2d.json` は `text_mode: "path"` を使用しています。フォント未指定時は OS のシステムフォント（`fontdb`）へ自動フォールバックするため、そのまま `rubikviz render docs/examples/arrows.json -o arrows.svg` で生成できます（特定のフォントを固定したい場合は `--font` または環境変数 `RUBIKVIZ_FONT` で `.ttf` / `.otf` / `.ttc` パスまたはファミリー名を指定してください）。
 
 ## 主な機能
 
@@ -23,7 +23,7 @@ GPU や外部ランタイムに依存せず、CPU のみで **SVG / PNG / WebP �
 - **マスク表示**：`oll`, `pll`, `f2l`, `cross`（物理的に不完全な教材・論文向け図も自由に描画可能）
 - **描画モード**：3D立体図（平行投影 / 透視投影・1軸3層BSP遮蔽による部分回転・対面同時回転対応）および 2D展開図（`net2d`）
 - **注釈・装飾**：ステッカーラベル、枠強調（`highlight`）、実回転角（`+90°` / `-90°` / `180°`）に一致した面回転矢印（`face_arrow`＋順番バッジ）、ステッカー間置換矢印（`sticker_arrow`）
-- **フォントの SVG パス化**：`text_mode: "path"` で `.ttf` / `.otf` グリフを `<path>` にアウトライン化し、環境非依存の SVG / PNG / WebP を出力
+- **フォントの SVG パス化**：`text_mode: "path"` で `.ttf` / `.otf` / `.ttc` グリフを `<path>` にアウトライン化し、環境非依存の SVG / PNG / WebP を出力
 - **設定の継承と分離**：`--defaults` と JSON 内の `extends`、3状態パッチ（省略＝継承 / `null`＝解除 / 値＝上書き）で論文・スライドの図を一括管理
 - **アニメーション出力**：手順列からのイージング付きフレーム補間・逆順再生（`reverse` / `--reverse`）・GIF / アニメーション WebP 出力
 
@@ -77,7 +77,7 @@ rubikviz render fig.json -o fig.svg
 rubikviz render fig.json -o fig.png
 rubikviz render fig.json --background "#FFFFFF" -o fig.webp
 
-# 共通デフォルト適用＋フォント指定＋物理的成立性チェック（state.cubie対象）
+# 共通デフォルト適用＋フォント指定（ファイルパスまたはファミリー名、省略時は RUBIKVIZ_FONT → システムフォント自動検出）＋物理的成立性チェック
 rubikviz render fig.json --defaults thesis-defaults.json --font ./Inter-Bold.ttf --validate-solvable -o fig.svg
 ```
 

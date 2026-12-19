@@ -50,13 +50,13 @@ rubikviz/
 ### フォント供給とテキスト出力方式
 - テキスト出力は `style.text_mode` により以下の2方式を切り替え可能とする：
   - **`text`（デフォルト）**：SVG `<text>` 要素＋`font-family` 指定で出力。依存ゼロ。
-  - **`path`**：呼び出し側から `.ttf` / `.otf` のバイト列（`&[u8]`）または事前パース済み `OutlineFont`（`build_draw_list_with_outline_font`）を注入し、`ttf-parser` でグリフの輪郭を取得して2D描画命令列の `Path`（SVG `<path>`）へ変換する。
+  - **`path`**：呼び出し側から `.ttf` / `.otf` / `.ttc` のバイト列（`&[u8]`）または事前パース済み `OutlineFont`（`build_draw_list_with_outline_font` / `OutlineFont::parse_index`）を注入し、`ttf-parser` でグリフの輪郭を取得して2D描画命令列の `Path`（SVG `<path>`）へ変換する。
 - **CLI / JSONからのフォント指定**：
-  - JSONの `style.font` にフォントファイルパスを指定（記述元JSONからの相対パスで解決。継承元ファイルで指定された場合は継承元基準で解決）。
-  - CLIの `--font <path>` でデフォルトフォントを指定・上書き可能。
+  - JSONの `style.font` にフォントファイルパス（記述元JSONからの相対パスまたは絶対パス。`.ttc` の直接パス指定時は face index 0）またはシステムフォントのファミリー名（大文字小文字無視）を指定可能。
+  - CLI（`rubikviz-cli`）では `fontdb`（純Rust）により **`--font` > `style.font` > 環境変数 `RUBIKVIZ_FONT` > システムフォント自動検出（`style.font_family` 基準、`sans-serif` フォールバック）** の優先順で解決する。`.ttc`（TrueType Collection）の任意 face index はファミリー名解決経由で自動選択される。
 - **エラー・境界方針**：
-  - `text_mode: "path"` でフォント未指定、フォント読込失敗、欠落グリフ、または `text-path` feature無効時は明確なエラーを返す。
-  - CPUラスターバックエンド（`tiny-skia`）では描画命令に `DrawCommand::Text` が含まれる場合エラーを返す（ラベル付きシーンでは `text_mode: "path"`＋フォント指定が必須。ラベルのないシーンは `text_mode: "text"` のままでもラスター描画可能）。
+  - コア API で `text_mode: "path"` かつフォント未指定（`None`）、フォント読込失敗、欠落グリフ、または `text-path` feature無効時は明確なエラーを返す。CLI ではフォント未指定時に上記のシステムフォント自動検出へフォールバックし、明示指定したファイル／ファミリー名が存在しない場合や使用可能なシステムフォントが1つもない場合にエラーを返す。
+  - CPUラスターバックエンド（`tiny-skia`）では描画命令に `DrawCommand::Text` が含まれる場合エラーを返す（ラベル付きシーンでは `text_mode: "path"` が必須。ラベルのないシーンは `text_mode: "text"` のままでもラスター描画可能）。
   - **初期レイアウト範囲**：英数字・記号（`0-9`, `U/D/F/R/B/L`, `'`, `+`, `-` 等）の単純横組み（`advance_width` 積み上げ、バウンディングボックス基準の中央揃え、フォント座標Y上向き→SVG座標Y下向きの反転、フォントサイズ換算）を対象とする。日本語や合字等の複雑なシェーピングは初期対象外（必要時に `rustybuzz` 等を検討）。
 
 ---

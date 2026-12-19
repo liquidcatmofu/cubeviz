@@ -248,16 +248,221 @@ fn validate_solvable_rejects_unsolvable_cubie() {
 }
 
 #[test]
-fn path_text_mode_without_font_is_an_error() {
+fn path_text_mode_missing_explicit_font_is_an_error() {
     let dir = TempDir::new("path-missing-font");
     let scene = dir.write(
         "scene.json",
         r#"{"style":{"text_mode":"path"},"annotations":[{"type":"label","face":"U","index":4,"text":"U"}]}"#,
     );
-    let output = rubikviz().arg("render").arg(&scene).output().unwrap();
+
+    // Explicit missing file path must fail rather than silently falling back.
+    let output = rubikviz()
+        .arg("render")
+        .arg(&scene)
+        .arg("--font")
+        .arg(dir.path.join("does-not-exist.ttf"))
+        .output()
+        .unwrap();
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("font"), "stderr: {stderr}");
+
+    // Explicit unknown family name must also fail cleanly.
+    let output = rubikviz()
+        .arg("render")
+        .arg(&scene)
+        .arg("--font")
+        .arg("NoSuchRubikvizFontFamily99999")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("font"), "stderr: {stderr}");
+
+    // Invalid RUBIKVIZ_FONT env var must fail cleanly.
+    let output = rubikviz()
+        .arg("render")
+        .arg(&scene)
+        .env("RUBIKVIZ_FONT", dir.path.join("missing-env-font.ttf"))
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("RUBIKVIZ_FONT"), "stderr: {stderr}");
+
+    // Explicit empty --font "" must fail rather than silently falling back.
+    let output = rubikviz()
+        .arg("render")
+        .arg(&scene)
+        .arg("--font")
+        .arg("")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("--font"), "stderr: {stderr}");
+
+    // Corrupt font file must report source clearly.
+    let corrupt = dir.write("corrupt.ttf", "not a valid font");
+    let output = rubikviz()
+        .arg("render")
+        .arg(&scene)
+        .arg("--font")
+        .arg(&corrupt)
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("invalid font") && stderr.contains("--font"),
+        "stderr: {stderr}"
+    );
+}
+
+#[test]
+fn path_text_mode_font_priority_and_case_insensitive_family() {
+    let Some(font) = find_ttf() else {
+        eprintln!("no system .ttf font found; skipping font priority CLI test");
+        return;
+    };
+    let dir = TempDir::new("path-font-priority");
+    let missing = dir.path.join("nonexistent.ttf");
+
+    // 1. style.font overrides an invalid RUBIKVIZ_FONT.
+    let valid_scene = dir.write(
+        "valid.json",
+        &format!(
+            r#"{{"style":{{"text_mode":"path","font":{:?}}},"annotations":[{{"type":"label","face":"U","index":4,"text":"U"}}]}}"#,
+            font.to_string_lossy()
+        ),
+    );
+    let output = rubikviz()
+        .arg("render")
+        .arg(&valid_scene)
+        .env("RUBIKVIZ_FONT", &missing)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "style.font should override RUBIKVIZ_FONT; stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    // 2. --font overrides both an invalid style.font and an invalid RUBIKVIZ_FONT.
+    let broken_scene = dir.write(
+        "broken.json",
+        r#"{"style":{"text_mode":"path","font":"./does-not-exist.ttf"},"annotations":[{"type":"label","face":"U","index":4,"text":"U"}]}"#,
+    );
+    let output = rubikviz()
+        .arg("render")
+        .arg(&broken_scene)
+        .arg("--font")
+        .arg(&font)
+        .env("RUBIKVIZ_FONT", &missing)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "--font should override style.font and RUBIKVIZ_FONT; stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    // 3. Case-insensitive family name matching (e.g. "SANS-SERIF").
+    let output = rubikviz()
+        .arg("render")
+        .arg(&broken_scene)
+        .arg("--font")
+        .arg("SANS-SERIF")
+        .env_remove("RUBIKVIZ_FONT")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "case-insensitive family name failed; stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn path_text_mode_auto_discovers_system_font_and_env_var() {
+    let Some(font) = find_ttf() else {
+        eprintln!("no system .ttf font found; skipping auto-discovery CLI test");
+        return;
+    };
+    let dir = TempDir::new("path-auto-font");
+    let scene = dir.write(
+        "scene.json",
+        r#"{"style":{"text_mode":"path"},"annotations":[{"type":"label","face":"U","index":4,"text":"U"}]}"#,
+    );
+
+    // Auto-discovery via fontdb when neither --font, style.font, nor RUBIKVIZ_FONT is set.
+    let output = rubikviz()
+        .arg("render")
+        .arg(&scene)
+        .env_remove("RUBIKVIZ_FONT")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let svg = String::from_utf8(output.stdout).unwrap();
+    assert_svg_sane(&svg);
+    assert!(!svg.contains("<text"), "path mode must not emit <text>");
+
+    // Generic family name via --font and JSON style.font.
+    let output = rubikviz()
+        .arg("render")
+        .arg(&scene)
+        .arg("--font")
+        .arg("sans-serif")
+        .env_remove("RUBIKVIZ_FONT")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let svg = String::from_utf8(output.stdout).unwrap();
+    assert_svg_sane(&svg);
+    assert!(!svg.contains("<text"));
+
+    let family_scene = dir.write(
+        "family.json",
+        r#"{"style":{"text_mode":"path","font":"sans-serif"},"annotations":[{"type":"label","face":"U","index":4,"text":"U"}]}"#,
+    );
+    let output = rubikviz()
+        .arg("render")
+        .arg(&family_scene)
+        .env_remove("RUBIKVIZ_FONT")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let svg = String::from_utf8(output.stdout).unwrap();
+    assert_svg_sane(&svg);
+    assert!(!svg.contains("<text"));
+
+    // RUBIKVIZ_FONT environment variable.
+    let output = rubikviz()
+        .arg("render")
+        .arg(&scene)
+        .env("RUBIKVIZ_FONT", &font)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let svg = String::from_utf8(output.stdout).unwrap();
+    assert_svg_sane(&svg);
+    assert!(!svg.contains("<text"));
 }
 
 fn find_ttf() -> Option<PathBuf> {

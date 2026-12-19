@@ -7,6 +7,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- CLI（`rubikviz-cli`）に `fontdb` ベースのクロスプラットフォームなシステムフォント自動検出・ファミリー名解決（大文字小文字無視）および環境変数 `RUBIKVIZ_FONT` を追加（解決順：`--font` > `style.font` > `RUBIKVIZ_FONT` > システムフォント自動検出）
+- コアの `OutlineFont::parse_index` および `OutlineFont::has_glyph` を追加し、`.ttc`（TrueType Collection）の face index とグリフ存在確認に対応
+
+### Changed
+
+- CLI の `text_mode: "path"` でフォント未指定時に即エラーとせずシステムフォントへ自動フォールバックするよう変更（`style.font` でもファミリー名指定を受理）
+
 ## [2.0.0] - 2026-12-19
 
 ### Changed

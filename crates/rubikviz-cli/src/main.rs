@@ -5,12 +5,14 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use rubikviz::{
-    render_png, render_svg, render_svg_with_font, AnimationTimeline, Easing, Patch, ResolveOptions,
-    SceneSpec, TextMode,
+    build_draw_list_with_outline_font, render_svg, write_svg, AnimationTimeline, Easing, Patch,
+    Rasterizer, ResolveOptions, SceneSpec, TextMode,
 };
 
 mod animation;
+mod font;
 use animation::{encode_animation, encode_still_webp, AnimationFormat};
+use font::{looks_like_font_path, resolve_font};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -67,9 +69,9 @@ enum Commands {
         /// Base default JSON files, applied left to right before the input
         #[arg(long = "defaults", value_name = "FILE")]
         defaults: Vec<PathBuf>,
-        /// Override the font path from the scene style
-        #[arg(long = "font", value_name = "PATH")]
-        font: Option<PathBuf>,
+        /// Override font file path or system font family name (falls back to RUBIKVIZ_FONT, then system fonts)
+        #[arg(long = "font", value_name = "PATH_OR_FAMILY")]
+        font: Option<String>,
         /// Override background color (raster: #RGB/#RRGGBB/#RRGGBBAA/white/black/transparent; SVG: any CSS color)
         #[arg(long = "background", value_name = "COLOR")]
         background: Option<String>,
@@ -96,9 +98,9 @@ enum Commands {
         /// Base default JSON files, applied left to right before the input
         #[arg(long = "defaults", value_name = "FILE")]
         defaults: Vec<PathBuf>,
-        /// Override the font path from the scene style
-        #[arg(long = "font", value_name = "PATH")]
-        font: Option<PathBuf>,
+        /// Override font file path or system font family name (falls back to RUBIKVIZ_FONT, then system fonts)
+        #[arg(long = "font", value_name = "PATH_OR_FAMILY")]
+        font: Option<String>,
         /// Override background color (raster: #RGB/#RRGGBB/#RRGGBBAA/white/black/transparent; SVG: any CSS color)
         #[arg(long = "background", value_name = "COLOR")]
         background: Option<String>,
@@ -165,9 +167,6 @@ fn run(cli: Cli) -> Result<(), String> {
             let mut scene = combined
                 .resolve_with_options(ResolveOptions { validate_solvable })
                 .map_err(|e| format!("{}: {e}", input.display()))?;
-            if let Some(font_path) = font {
-                scene.style.font = Some(font_path.to_string_lossy().into_owned());
-            }
             if let Some(bg) = background {
                 scene.style.background = bg;
             }
@@ -177,22 +176,36 @@ fn run(cli: Cli) -> Result<(), String> {
                 None => detect_format(output.as_deref())?,
             };
 
-            let font_bytes = load_font_bytes(&scene)?;
+            let loaded_font = resolve_font(&scene, font.as_deref())?;
+            let outline_font = loaded_font
+                .as_ref()
+                .map(|f| f.as_outline_font())
+                .transpose()?;
 
             let bytes: Vec<u8> = match format {
                 OutputFormat::Svg => {
                     let svg = match scene.style.text_mode {
                         TextMode::Path => {
-                            render_svg_with_font(&scene, font_bytes.as_deref())
-                                .map_err(|e| e.to_string())?
+                            let draw_list =
+                                build_draw_list_with_outline_font(&scene, outline_font.as_ref())
+                                    .map_err(|e| e.to_string())?;
+                            let mut svg = String::new();
+                            write_svg(&draw_list, &mut svg).map_err(|e| e.to_string())?;
+                            svg
                         }
                         TextMode::Text => render_svg(&scene).map_err(|e| e.to_string())?,
                     };
                     svg.into_bytes()
                 }
-                OutputFormat::Png => render_png(&scene, font_bytes.as_deref())
-                    .map_err(|e| e.to_string())?,
-                OutputFormat::Webp => encode_still_webp(&scene, font_bytes.as_deref())?,
+                OutputFormat::Png => {
+                    let draw_list =
+                        build_draw_list_with_outline_font(&scene, outline_font.as_ref())
+                            .map_err(|e| e.to_string())?;
+                    let mut rasterizer = Rasterizer::new();
+                    rasterizer.draw(&draw_list).map_err(|e| e.to_string())?;
+                    rasterizer.to_png().map_err(|e| e.to_string())?
+                }
+                OutputFormat::Webp => encode_still_webp(&scene, outline_font.as_ref())?,
             };
             write_output(output.as_deref(), &bytes)
         }
@@ -238,9 +251,6 @@ fn run(cli: Cli) -> Result<(), String> {
                     Some(path) => format!("{}: {e}", path.display()),
                     None => e.to_string(),
                 })?;
-            if let Some(font_path) = font {
-                scene.style.font = Some(font_path.to_string_lossy().into_owned());
-            }
             if let Some(bg) = background {
                 scene.style.background = bg;
             }
@@ -251,7 +261,11 @@ fn run(cli: Cli) -> Result<(), String> {
                 None => detect_animation_format(output.as_deref())?,
             };
 
-            let font_bytes = load_font_bytes(&scene)?;
+            let loaded_font = resolve_font(&scene, font.as_deref())?;
+            let outline_font = loaded_font
+                .as_ref()
+                .map(|f| f.as_outline_font())
+                .transpose()?;
 
             let mut resolved_anim = combined.resolve_animation();
             if let Some(m) = moves {
@@ -282,27 +296,9 @@ fn run(cli: Cli) -> Result<(), String> {
             let timeline =
                 AnimationTimeline::new(scene, &resolved_anim.moves, resolved_anim.config)
                     .map_err(|e| e.to_string())?;
-            let bytes = encode_animation(&timeline, font_bytes.as_deref(), format)?;
+            let bytes = encode_animation(&timeline, outline_font.as_ref(), format)?;
             write_output(output.as_deref(), &bytes)
         }
-    }
-}
-
-fn load_font_bytes(scene: &rubikviz::Scene) -> Result<Option<Vec<u8>>, String> {
-    match scene.style.text_mode {
-        TextMode::Path => {
-            let font_path = scene
-                .style
-                .font
-                .as_deref()
-                .filter(|p| !p.is_empty())
-                .ok_or_else(|| "text_mode \"path\" requires style.font or --font".to_string())?;
-            Ok(Some(
-                fs::read(font_path)
-                    .map_err(|e| format!("failed to read font {font_path}: {e}"))?,
-            ))
-        }
-        TextMode::Text => Ok(None),
     }
 }
 
@@ -422,12 +418,16 @@ fn resolve_relative(base_dir: &Path, value: &str) -> PathBuf {
 }
 
 /// Resolve a relative `style.font` path against the JSON file that declared
-/// it, before specs are merged across files.
+/// it, before specs are merged across files. Plain family names (e.g. "Arial",
+/// "DejaVu Sans") are left intact so `fontdb` can resolve them later.
 fn resolve_font_path(spec: &mut SceneSpec, base_dir: &Path) {
     if let Patch::Set(style) = &mut spec.style {
         if let Patch::Set(font) = &mut style.font {
             if !font.is_empty() && Path::new(font.as_str()).is_relative() {
-                *font = base_dir.join(font.as_str()).to_string_lossy().into_owned();
+                let candidate = base_dir.join(font.as_str());
+                if candidate.is_file() || looks_like_font_path(font.as_str()) {
+                    *font = candidate.to_string_lossy().into_owned();
+                }
             }
         }
     }
