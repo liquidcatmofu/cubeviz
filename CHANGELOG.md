@@ -7,11 +7,14 @@
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-20
+
 ### Added
 
 - WebAssembly バインディングクレート `rubikviz-wasm`（`renderSvg` / `renderPng` / `renderWebp` / `renderGifAnimation` / `renderWebpAnimation` / `RubikvizRenderer` / `RubikvizSimulator` / `RubikvizAnimator`）および純 Rust GIF89a・ロスレス WebP（静止画・アニメーション）エンコーダを追加
 - インタラクティブなブラウザシミュレーターデモ（`crates/rubikviz-wasm/demo/`：センター色付き操作ボタン・`● Rec` 録画・動画プレイヤー風シークバー・行番号付き双方向 Scene JSON・マスク/背景色/スタイル UI・SVG/PNG/WebP/GIF 書き出し）を追加
 - コアの `CubeState::apply_op` および `apply_mask` を公開 API として追加
+- CLI（`rubikviz-cli`）の `render` / `animate` に生のピクセル出力 `--format rgba` / `--format rgb`（`animate` は固定フレームレートで直接ストリーム書き出し、FFmpeg パイプ・Python/NumPy 連携向け）を追加
 - CLI（`rubikviz-cli`）に `fontdb` ベースのクロスプラットフォームなシステムフォント自動検出・ファミリー名解決（大文字小文字無視）および環境変数 `RUBIKVIZ_FONT` を追加（解決順：`--font` > `style.font` > `RUBIKVIZ_FONT` > システムフォント自動検出）
 - コアの `OutlineFont::parse_index` および `OutlineFont::has_glyph` を追加し、`.ttc`（TrueType Collection）の face index とグリフ存在確認に対応
 
@@ -57,7 +60,8 @@
 - JSON シーン仕様からの静止画生成（`cubeviz render`）、`--defaults` / `extends` による設定継承と 3 状態 `Patch<T>`、GIF89a / アニメーション WebP 書き出し（`cubeviz animate`）を提供する CLI（`cubeviz-cli`）
 - README、サンプルシーン（`docs/examples/`）、設計書（`docs/design.md`）、マルチプラットフォーム CI および自動リリースワークフロー
 
-[unreleased]: https://github.com/liquidcatmofu/rubikviz/compare/v2.0.0...HEAD
+[unreleased]: https://github.com/liquidcatmofu/rubikviz/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/liquidcatmofu/rubikviz/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/liquidcatmofu/rubikviz/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/liquidcatmofu/rubikviz/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/liquidcatmofu/rubikviz/releases/tag/v1.0.0
